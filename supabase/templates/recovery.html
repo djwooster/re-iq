@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!--
   Supabase auth email. Styles are inline and the layout is tables because email clients (Outlook
-  most of all) strip <style> and ignore modern CSS. Colors mirror the light tokens in
+  most of all) strip <style> and ignore modern CSS. Links start at {{ .RedirectTo }}: the app sends its own origin (localhost or production),
+  and Supabase falls back to the Site URL when that origin isn't on the redirect allow-list. Colors mirror the light tokens in
   app/globals.css: email can't read CSS variables. confirmation.html shares this frame: change both.
 -->
 <html lang="en">
@@ -29,12 +30,12 @@
               <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td align="center" bgcolor="#1273b1" style="border-radius:8px; background-color:#1273b1;">
-                    <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password" style="display:inline-block; padding:13px 24px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; font-size:15px; line-height:20px; font-weight:600; color:#ffffff; text-decoration:none; border-radius:8px;">Choose a new password</a>
+                    <a href="{{ .RedirectTo }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password" style="display:inline-block; padding:13px 24px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; font-size:15px; line-height:20px; font-weight:600; color:#ffffff; text-decoration:none; border-radius:8px;">Choose a new password</a>
                   </td>
                 </tr>
               </table>
               <p style="margin:28px 0 0; padding-top:24px; border-top:1px solid #e5e5e5; font-size:13px; line-height:20px; color:#6c6c6c;">Button not working? Paste this link into your browser:<br>
-                <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password" style="color:#6c6c6c; font-family:ui-monospace, Menlo, Consolas, monospace; font-size:12px; word-break:break-all;">{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=recovery&amp;next=/reset-password</a>
+                <a href="{{ .RedirectTo }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password" style="color:#6c6c6c; font-family:ui-monospace, Menlo, Consolas, monospace; font-size:12px; word-break:break-all;">{{ .RedirectTo }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=recovery&amp;next=/reset-password</a>
               </p>
             </td>
           </tr>

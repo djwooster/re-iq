@@ -21,8 +21,6 @@ const COPY: Record<Mode, { title: string; sub: string; submit: string }> = {
 
 /** Errors that arrive in the URL, from auth email links and Google or Microsoft sign-in. */
 const URL_ERRORS: Record<string, string> = {
-  "confirm-link": "That confirmation link has expired or was already used. Sign in to get a new one.",
-  "reset-link": "That reset link has expired or was already used. Request a new one.",
   provider: "That sign-in didn't finish. Try again, or use your email and password.",
   "use-password": "Sign in with your email and password.",
 };
@@ -54,6 +52,23 @@ export function AuthForm({ mode, invite }: { mode: Mode; invite?: boolean }) {
             ) : (
               <>
                 If <span className="font-medium text-fg">{state.email}</span> has an account, a reset link is on its way.
+              </>
+            )}
+          </p>
+          <p className="mt-3 text-[13px] leading-[1.6] text-fg-3">
+            Not there after a minute? Check your junk folder.
+            {mode === "signup" && (
+              <>
+                {" "}
+                If you already have an account with this email, no new link is sent:{" "}
+                <Link href={invite ? "/invite?mode=login" : "/login"} className="font-medium text-brand hover:underline">
+                  sign in
+                </Link>{" "}
+                or{" "}
+                <Link href="/forgot-password" className="font-medium text-brand hover:underline">
+                  reset your password
+                </Link>
+                .
               </>
             )}
           </p>
@@ -157,7 +172,7 @@ export function AuthForm({ mode, invite }: { mode: Mode; invite?: boolean }) {
   );
 }
 
-const CARD = "rounded-xl border border-border bg-surface p-6 sm:p-8";
+export const CARD = "rounded-xl border border-border bg-surface p-6 sm:p-8";
 
 const PROVIDER_ERROR = "We couldn't start that sign-in. Try again, or use your email and password.";
 
