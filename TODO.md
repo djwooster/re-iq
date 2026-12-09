@@ -4,7 +4,9 @@ Goal: upload reports → fix any mapping → see a populated dashboard. In prior
 
 ## Next
 
-1. **Read rent rolls and box scores.** Fills Units, Physical occupancy and Leased % on the Overview.
+1. **Read rent rolls.** Box scores are read (Units, Physical occupancy, Leased %). Rent rolls give
+   the same counts for properties that send one instead, plus loss to lease; only unit counts and
+   statuses, never resident names.
 2. **Read budget columns from P&Ls.** Fills every "vs. Budget" comparison.
 3. **Upload checks.** Flag duplicate files, a file named for the wrong property, and generic file
    names ("Report (3)") that don't match a property.

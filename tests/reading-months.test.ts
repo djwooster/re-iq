@@ -35,6 +35,7 @@ const layout: Layout = {
   ],
   lines: [line(2, "total_income"), line(3, "total_expenses"), line(4, "noi")],
   aging: null,
+  occupancy: null,
   notes: [],
 };
 

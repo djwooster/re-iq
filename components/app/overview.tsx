@@ -4,6 +4,7 @@ import { CircleCheck, FileSpreadsheet, LineChart } from "lucide-react";
 import { useState } from "react";
 import { latestPeriod, money, moneyShort, monthlyNoi, portfolioTotals, propertyTotals, windowMonths, type FiguresByProperty } from "@/lib/workspace/noi";
 import type { Company, Property } from "@/lib/workspace/queries";
+import { latestUnits, percent, portfolioUnits, type UnitsByProperty } from "@/lib/workspace/units";
 import { Legend, TrendChart } from "./chart";
 import { AddReportsButton } from "./add-reports";
 import { Page } from "./page";
@@ -24,7 +25,7 @@ type Compare = (typeof COMPARES)[number];
 
 const DASH = <span className="text-fg-3">–</span>;
 
-export function Overview({ date, closing, figures, properties, companies }: { date: string; closing: string; figures: FiguresByProperty; properties: Property[]; companies: Company[] }) {
+export function Overview({ date, closing, figures, units, properties, companies }: { date: string; closing: string; figures: FiguresByProperty; units: UnitsByProperty; properties: Property[]; companies: Company[] }) {
   const [period, setPeriod] = useState<Period>("Month");
   const [compare, setCompare] = useState<Compare>("Budget");
   const company = new Map(companies.map((c) => [c.id, c.name]));
@@ -32,6 +33,9 @@ export function Overview({ date, closing, figures, properties, companies }: { da
   const latest = latestPeriod(figures, ids);
   const months = latest ? windowMonths(latest, period) : [];
   const { totals } = portfolioTotals(figures, ids, months);
+  // Occupancy is a point in time: the latest month with a confirmed box score, whatever the period.
+  const unitsMonth = latestPeriod(units, ids);
+  const occupancy = unitsMonth ? portfolioUnits(units, ids, unitsMonth) : { physical: null, leased: null };
   const chart = latest ? monthlyNoi(figures, ids, latest).map((m) => ({ month: new Date(`${m.period}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }), actual: m.noi })) : [];
   const charted = chart.filter((m) => m.actual !== null).length >= 2;
   const month = new Date(`${latest ?? closing}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
@@ -50,9 +54,9 @@ export function Overview({ date, closing, figures, properties, companies }: { da
     >
       <section aria-label="Portfolio KPIs" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi label={`NOI · ${period === "Month" ? month : period}`} value={totals ? moneyShort(totals.noi) : DASH} href="/app/financials" />
-        <Kpi label="Physical occupancy" value={DASH} href="/app/leasing" />
+        <Kpi label="Physical occupancy" value={occupancy.physical !== null ? percent(occupancy.physical) : DASH} href="/app/leasing" />
         <Kpi label="Economic occupancy" value={DASH} href="/app/leasing" />
-        <Kpi label="Leased %" value={DASH} href="/app/leasing" />
+        <Kpi label="Leased %" value={occupancy.leased !== null ? percent(occupancy.leased) : DASH} href="/app/leasing" />
         <Kpi label="Collection rate" value={DASH} href="/app/operations" />
         <Kpi label="DSCR · T-12" value={DASH} href="/app/capital" />
       </section>
@@ -95,18 +99,20 @@ export function Overview({ date, closing, figures, properties, companies }: { da
         >
           {properties.map((p) => {
             const t = propertyTotals(figures[p.id], months);
+            const u = unitsMonth ? units[p.id]?.[unitsMonth] : undefined;
+            const unitCount = p.unit_count ?? latestUnits(units[p.id])?.units ?? null;
             return (
               <Row key={p.id} href={`/app/properties/${p.id}`}>
                 <PropertyTd>{p.name}</PropertyTd>
                 <Td className="whitespace-nowrap text-fg-2">{(p.management_company_id && company.get(p.management_company_id)) || DASH}</Td>
                 <Td>{DASH}</Td>
                 <Td num className="text-fg-2">
-                  {p.unit_count ?? DASH}
+                  {unitCount?.toLocaleString("en-US") ?? DASH}
                 </Td>
                 <Td num>{t ? money(t.noi) : DASH}</Td>
                 <Td num>{DASH}</Td>
-                <Td num>{DASH}</Td>
-                <Td num>{DASH}</Td>
+                <Td num>{u?.occupied != null ? percent(u.occupied / u.units) : DASH}</Td>
+                <Td num>{u?.leased != null ? percent(u.leased / u.units) : DASH}</Td>
                 <Td num>{DASH}</Td>
                 <Td>{DASH}</Td>
                 <Td num>{DASH}</Td>

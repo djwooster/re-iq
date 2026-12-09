@@ -23,7 +23,7 @@ import { Alert, Button, Empty } from "./ui";
  * the page refreshes itself.
  */
 
-export const TYPE_LABEL: Record<string, string> = { income_statement: "Monthly P&L", t12: "T-12", ar_aging: "AR aging", other: "Other report" };
+export const TYPE_LABEL: Record<string, string> = { income_statement: "Monthly P&L", t12: "T-12", ar_aging: "AR aging", box_score: "Box score", other: "Other report" };
 
 /** Refreshes the page every few seconds while something is still being read. */
 export function useRefreshWhileReading(reads: Pick<ReportRead, "status">[]) {
@@ -42,7 +42,7 @@ const failingChecks = (read: ReportRead) => (read.result?.checks ?? []).filter((
 /** Read, with no failed check and no account the reader was unsure of: nothing for a person to look at. */
 const isClean = (read: ReportRead) => read.status === "read" && !failingChecks(read).length && !operatingLines(read).some((l) => l.confidence === "low");
 
-export function Review({ properties, reads, empty = "No reports to read yet. Excel and CSV P&Ls, T-12s and AR agings are read as they arrive." }: { properties: Property[]; reads: ReportRead[]; empty?: string }) {
+export function Review({ properties, reads, empty = "No reports to read yet. Excel and CSV P&Ls, T-12s, AR agings and box scores are read as they arrive." }: { properties: Property[]; reads: ReportRead[]; empty?: string }) {
   const router = useRouter();
   const reading = useRefreshWhileReading(reads);
   const groups = properties.map((p) => ({ property: p, reads: reads.filter((r) => r.property_id === p.id) })).filter((g) => g.reads.length);
@@ -167,6 +167,10 @@ function checkAlert(c: Check): { title: string; body: string } {
   if (m) return { title: `${c.name.replace(/ adds up$/, "")} doesn't add up`, body: `The report shows ${m[1]} for ${MONTH(m[3])}, but the lines under it add to ${m[2]}.` };
   m = c.name === "Aging buckets add up" && c.detail.match(/^Total (.+), buckets add to (.+)$/);
   if (m) return { title: "The aging buckets don't add up", body: `The report's total is ${m[1]}, but its buckets add to ${m[2]}.` };
+  m = c.name === "Units add up" && c.detail.match(/^(\d+) units; occupied, vacant and non-revenue add to (\d+)$/);
+  if (m) return { title: "The unit counts don't add up", body: `The report shows ${m[1]} units, but occupied, vacant and non-revenue units add to ${m[2]}.` };
+  m = (c.name === "Occupancy matches the counts" || c.name === "Leased matches the counts") && c.detail.match(/^Report shows (.+); its unit counts give (.+)$/);
+  if (m) return { title: `${c.name.startsWith("Occupancy") ? "Occupancy" : "Leased %"} doesn't match the unit counts`, body: `The report shows ${m[1]}, but its unit counts work out to ${m[2]}.` };
   m = c.name === "Total matches the balances listed" && c.detail.match(/^Total (.+), positive balances add to (.+)$/);
   if (m) return { title: "The total doesn't match the balances listed", body: `The report's total is ${m[1]}, but the balances listed add to ${m[2]}.` };
   return { title: c.name, body: c.detail };
@@ -353,22 +357,35 @@ export function ReadCard({ read, open = true, skipped, onToggle, onDone, onSkip 
   );
 }
 
+const count = (n: number | null) => (n === null ? null : n.toLocaleString("en-US"));
+const share = (n: number | null) => (n === null ? null : `${(n * 100).toFixed(1)}%`);
+const dollars = (n: number | null) => (n === null ? null : formatCurrency(n));
+
 function Figures({ result }: { result: NonNullable<ReportRead["result"]> }) {
-  const { figures, aging } = result;
-  const items =
-    result.layout.report_type === "ar_aging"
-      ? [{ label: "Owed", value: aging?.owed ?? aging?.total ?? null }, ...(aging?.buckets ?? []).map((b) => ({ label: b.label, value: b.amount }))]
-      : [
-          { label: "Total income", value: figures.totalIncome },
-          { label: "Total expenses", value: figures.totalExpenses },
-          { label: "NOI", value: figures.noi },
-        ];
+  const { figures, aging, occupancy } = result;
+  const type = result.layout.report_type;
+  const items: { label: string; value: string | null }[] =
+    type === "box_score" && occupancy
+      ? [
+          { label: "Units", value: count(occupancy.units) },
+          { label: "Occupied", value: count(occupancy.occupied) },
+          { label: "Vacant", value: count(occupancy.vacant) },
+          { label: "Physical occupancy", value: share(occupancy.physical) },
+          { label: "Leased", value: share(occupancy.leased) },
+        ]
+      : type === "ar_aging"
+        ? [{ label: "Owed", value: dollars(aging?.owed ?? aging?.total ?? null) }, ...(aging?.buckets ?? []).map((b) => ({ label: b.label, value: dollars(b.amount) }))]
+        : [
+            { label: "Total income", value: dollars(figures.totalIncome) },
+            { label: "Total expenses", value: dollars(figures.totalExpenses) },
+            { label: "NOI", value: dollars(figures.noi) },
+          ];
   return (
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       {items.map((i) => (
         <div key={i.label} className="flex flex-col gap-0.5">
           <dt className="text-xs text-fg-3">{i.label}</dt>
-          <dd className="num text-[13px] font-medium">{i.value === null ? "—" : formatCurrency(i.value)}</dd>
+          <dd className="num text-[13px] font-medium">{i.value ?? "—"}</dd>
         </div>
       ))}
     </dl>

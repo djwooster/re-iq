@@ -39,8 +39,21 @@ const Aging = z.object({
   prepaids_netted: z.boolean().describe("True if the grand total nets prepaid (credit) balances against amounts owed"),
 });
 
+const Occupancy = z.object({
+  total_row: z.number().nullable().describe("Row of the property total (all floorplans or unit types)"),
+  units_column: z.string().nullable().describe("Column of total units"),
+  occupied_column: z.string().nullable(),
+  occupied_includes_notice: z.boolean().describe("True if occupied counts units on notice (the report usually says so in a footnote)"),
+  vacant_column: z.string().nullable(),
+  notice_column: z.string().nullable().describe("Units on notice to vacate"),
+  pre_leased_column: z.string().nullable().describe("Vacant or notice units already leased to a new resident (pre-leased, vacant rented + notice rented)"),
+  non_revenue_columns: z.array(z.string()).describe("Columns counting units not available to rent: model, admin/office, employee, down. Empty if none."),
+  occupancy_pct_column: z.string().nullable().describe("The report's own occupancy % column, if shown"),
+  leased_pct_column: z.string().nullable().describe("The report's own leased % column, if shown"),
+});
+
 export const Layout = z.object({
-  report_type: z.enum(["income_statement", "t12", "ar_aging", "other"]),
+  report_type: z.enum(["income_statement", "t12", "ar_aging", "box_score", "other"]),
   property_name: z.string().nullable().describe("Property name as written in the file"),
   period: z.string().nullable().describe("YYYY-MM: the month the report is for (a T-12's latest month)"),
   sheet: z.string().describe("The sheet holding the report's detail"),
@@ -49,6 +62,7 @@ export const Layout = z.object({
   columns: z.array(Column),
   lines: z.array(Line).describe("Every row with a label and amounts, in order. Empty for an AR aging."),
   aging: Aging.nullable(),
+  occupancy: Occupancy.nullable().describe("For a box score; null otherwise"),
   notes: z.array(z.string()).describe("Anything a reviewer should know: missing months, a label that doesn't match the content, a property or month that disagrees with the file name"),
 });
 
@@ -56,7 +70,7 @@ export type Layout = z.infer<typeof Layout>;
 
 const SYSTEM = `You read monthly reports that multifamily property managers send to owners, exported from systems like Yardi, Entrata, RealPage, AppFolio and ResMan. You are given a report's cells and describe its layout so code can read the numbers. Never compute or restate amounts; point at rows and columns.
 
-Report types: income_statement (one month's P&L or budget comparison), t12 (twelve monthly columns plus a total), ar_aging (balances owed by resident or unit, in aging buckets), other.
+Report types: income_statement (one month's P&L or budget comparison), t12 (twelve monthly columns plus a total), ar_aging (balances owed by resident or unit, in aging buckets), box_score (unit counts by floorplan or unit type: units, occupied, vacant, notice, pre-leased), other.
 
 The owner's chart of accounts: ${CHART_OF_ACCOUNTS.join(", ")}. Gross potential rent is market rent for every unit. Vacancy, Loss to lease, Concessions and Bad debt reduce it; non-revenue units (model, office, employee, down) count as Vacancy. Other income is everything else collected (fees, utility reimbursements, pet rent, parking). Expenses are operating only; capex, debt service, depreciation and owner costs are section "other" with account none.
 
@@ -66,6 +80,7 @@ Rules:
 - children lists what a subtotal or total adds, as rows. Use a negative row number for a row it subtracts (for example a vacancy shown as a positive number under rental income). Leave children empty when the total isn't a plain sum of rows shown (NOI computed as income minus expenses, for example); role identifies those.
 - role: total_income for total revenue/income (all operating income), total_expenses for total operating expenses, noi for net operating income. Each at most once.
 - For a T-12, list every month column with its period, and the total column.
+- For a box score, point occupancy at the property total row and the count columns. Leave lines empty and columns empty.
 - scale is thousands only if the report says amounts are in thousands ($000s).
 - Read the month and property from the report's contents, not the file name, and note any disagreement with the file name.
 - Note anything unusual a reviewer should check. Don't note things that are normal for the report type.`;

@@ -12,7 +12,7 @@ import { monthsFromLayout, readReport, type Figures } from "./read";
  */
 
 /** Report types the reader handles today, plus "other" (the user wasn't sure; reading says what it is). */
-const READABLE_TYPES = new Set(["income_statement", "t12", "ar_aging", "other"]);
+const READABLE_TYPES = new Set(["income_statement", "t12", "ar_aging", "box_score", "other"]);
 const READABLE_FILES = /\.(xlsx|xls|csv)$/i;
 
 export const isReadable = (u: { report_type: string; file_name: string }) => READABLE_TYPES.has(u.report_type) && READABLE_FILES.test(u.file_name);

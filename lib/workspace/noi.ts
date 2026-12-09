@@ -50,7 +50,7 @@ export function portfolioTotals(byProperty: FiguresByProperty, propertyIds: stri
 }
 
 /** The latest month any of these properties has confirmed figures for, or null. */
-export function latestPeriod(byProperty: FiguresByProperty, propertyIds: string[]): string | null {
+export function latestPeriod(byProperty: Record<string, Record<string, unknown>>, propertyIds: string[]): string | null {
   let latest: string | null = null;
   for (const id of propertyIds) for (const p of Object.keys(byProperty[id] ?? {})) if (!latest || p > latest) latest = p;
   return latest;

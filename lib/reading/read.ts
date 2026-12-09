@@ -20,6 +20,20 @@ export interface Figures {
   noi: number | null;
 }
 
+/** Unit counts from a box score's total row, with occupancy and leased worked out from them (0–1). */
+export interface Occupancy {
+  units: number | null;
+  occupied: number | null;
+  vacant: number | null;
+  notice: number | null;
+  preLeased: number | null;
+  nonRevenue: number | null;
+  /** Occupied units (notice included) ÷ units. */
+  physical: number | null;
+  /** (Units − non-revenue − vacant − notice + pre-leased) ÷ units. */
+  leased: number | null;
+}
+
 export interface Reading {
   layout: Layout;
   /** Amounts for the report's month (a T-12's latest month), in dollars. */
@@ -31,6 +45,7 @@ export interface Reading {
   /** Operating lines summed by owner account, for the report's month. */
   accounts: Record<string, number>;
   aging: { total: number | null; owed: number | null; buckets: { label: string; amount: number | null }[] } | null;
+  occupancy: Occupancy | null;
   checks: Check[];
   /** Labels Claude wasn't sure how to map. */
   unsure: { row: number; label: string; account: string }[];
@@ -142,9 +157,53 @@ function extract(layout: Layout, sheets: ReturnType<typeof openWorkbook>): Omit<
     lines: layout.lines.map((l) => ({ row: l.row, label: labelOf(l.row), kind: l.kind, section: l.section, account: l.account, confidence: l.confidence, amount: current ? amount(l.row, current.column) : null })),
     accounts,
     aging: layout.aging ? readAging(layout.aging, amount, checks) : null,
+    occupancy: layout.occupancy ? readOccupancy(layout.occupancy, sheet, checks) : null,
     checks,
     unsure: layout.lines.filter((l) => l.kind === "line" && l.confidence === "low").map((l) => ({ row: l.row, label: labelOf(l.row), account: l.account })),
   };
+}
+
+const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
+
+/** Counts from the box score's total row (never scaled), occupancy and leased from them, checked against the report's own percentages. */
+function readOccupancy(o: NonNullable<Layout["occupancy"]>, sheet: ReturnType<typeof openWorkbook>[number], checks: Check[]): Occupancy {
+  const raw = (column: string | null) => {
+    if (!o.total_row || !column) return null;
+    const cell = cellAt(sheet, o.total_row, column);
+    return parseAmount(typeof cell?.value === "number" ? cell.value : cell?.text);
+  };
+  // A percentage cell holds 0.944 (a formatted number) or the text "94.4%".
+  const share = (column: string | null) => {
+    if (!o.total_row || !column) return null;
+    const cell = cellAt(sheet, o.total_row, column);
+    if (typeof cell?.value === "number") return cell.value > 1.5 ? cell.value / 100 : cell.value;
+    const m = cell?.text.trim().match(/^(\d+(?:\.\d+)?)\s*%$/);
+    return m ? Number(m[1]) / 100 : null;
+  };
+  const units = raw(o.units_column);
+  const occupied = raw(o.occupied_column);
+  const vacant = raw(o.vacant_column);
+  const notice = raw(o.notice_column);
+  const preLeased = raw(o.pre_leased_column);
+  const nonRevenueParts = o.non_revenue_columns.map(raw);
+  const nonRevenue = nonRevenueParts.length ? nonRevenueParts.reduce<number>((s, n) => s + (n ?? 0), 0) : null;
+
+  const occupiedAll = occupied === null ? null : occupied + (o.occupied_includes_notice ? 0 : (notice ?? 0));
+  const physical = units && occupiedAll !== null ? occupiedAll / units : null;
+  const leased = units && vacant !== null ? (units - (nonRevenue ?? 0) - vacant - (notice ?? 0) + (preLeased ?? 0)) / units : null;
+
+  if (units !== null && occupiedAll !== null && vacant !== null) {
+    const sum = occupiedAll + vacant + (nonRevenue ?? 0);
+    if (sum !== units) checks.push({ name: "Units add up", ok: false, detail: `${units} units; occupied, vacant and non-revenue add to ${sum}` });
+  }
+  const compare = (name: string, ours: number | null, theirs: number | null) => {
+    if (ours === null || theirs === null) return;
+    const ok = Math.abs(ours - theirs) < 0.0015;
+    checks.push({ name, ok, detail: ok ? pct(ours) : `Report shows ${pct(theirs)}; its unit counts give ${pct(ours)}` });
+  };
+  compare("Occupancy matches the counts", physical, share(o.occupancy_pct_column));
+  compare("Leased matches the counts", leased, share(o.leased_pct_column));
+  return { units, occupied: occupiedAll, vacant, notice, preLeased, nonRevenue, physical, leased };
 }
 
 function consecutive(months: string[]) {

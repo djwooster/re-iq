@@ -41,6 +41,7 @@ function fakeClaude(sent: string[]): Anthropic {
     columns: [{ column: "E", meaning: "actual", period: "2026-10" }],
     lines: [5, 6].map((row) => ({ row, kind: "line", section: "income", account: "Gross potential rent", confidence: "low", role: "none", children: [] })),
     aging: null,
+    occupancy: null,
     notes: [],
   };
   const parse = async (request: { messages: { content: string }[] }) => {

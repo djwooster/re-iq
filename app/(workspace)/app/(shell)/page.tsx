@@ -8,6 +8,7 @@ import { Page } from "@/components/app/page";
 import { SpotEmpty } from "@/components/app/ui";
 import { getConfirmedFigures } from "@/lib/workspace/financials";
 import { closePeriod, dateLabel } from "@/lib/workspace/format";
+import { getConfirmedUnits } from "@/lib/workspace/occupancy";
 import { listCompanies, listProperties } from "@/lib/workspace/queries";
 import { requestWorkspace } from "@/lib/workspace/request";
 
@@ -25,7 +26,7 @@ export default function OverviewPage() {
 async function OverviewData() {
   const ws = await requestWorkspace();
   if (!ws.setupCompletedAt) redirect("/app/setup");
-  const [properties, companies, figures] = await Promise.all([listProperties(ws), listCompanies(ws), getConfirmedFigures(ws)]);
+  const [properties, companies, figures, units] = await Promise.all([listProperties(ws), listCompanies(ws), getConfirmedFigures(ws), getConfirmedUnits(ws)]);
   const active = properties.filter((p) => !p.archived_at);
 
   if (!active.length) {
@@ -43,6 +44,7 @@ async function OverviewData() {
       date={dateLabel(new Date().toISOString())}
       closing={closePeriod()}
       figures={figures}
+      units={units}
       properties={active}
       companies={companies}
     />
