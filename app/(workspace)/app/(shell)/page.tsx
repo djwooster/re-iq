@@ -6,6 +6,7 @@ import { Overview } from "@/components/app/overview";
 import { AddReportsButton } from "@/components/app/add-reports";
 import { Page } from "@/components/app/page";
 import { SpotEmpty } from "@/components/app/ui";
+import { getConfirmedFigures } from "@/lib/workspace/financials";
 import { closePeriod, dateLabel } from "@/lib/workspace/format";
 import { listCompanies, listProperties } from "@/lib/workspace/queries";
 import { requestWorkspace } from "@/lib/workspace/request";
@@ -24,7 +25,7 @@ export default function OverviewPage() {
 async function OverviewData() {
   const ws = await requestWorkspace();
   if (!ws.setupCompletedAt) redirect("/app/setup");
-  const [properties, companies] = await Promise.all([listProperties(ws), listCompanies(ws)]);
+  const [properties, companies, figures] = await Promise.all([listProperties(ws), listCompanies(ws), getConfirmedFigures(ws)]);
   const active = properties.filter((p) => !p.archived_at);
 
   if (!active.length) {
@@ -37,13 +38,11 @@ async function OverviewData() {
     );
   }
 
-  // The month being closed.
-  const end = new Date(`${closePeriod()}T00:00:00Z`);
   return (
     <Overview
       date={dateLabel(new Date().toISOString())}
-      month={end.toLocaleDateString("en-US", { month: "long", timeZone: "UTC" })}
       closing={closePeriod()}
+      figures={figures}
       properties={active}
       companies={companies}
     />
