@@ -5,14 +5,19 @@ what needs attention. In priority order. Money (billing, pricing) waits until th
 
 ## 1. Read reports and show the data
 
-1. **Read rent rolls.** Box scores are read (Units, Physical occupancy, Leased %). Rent rolls give
-   the same counts for properties that send one instead, plus loss to lease; only unit counts and
-   statuses, never resident names.
+1. **Read rent rolls (next).** Rent rolls give the same counts as box scores (Units, Physical
+   occupancy, Leased %) for properties that send one instead, plus loss to lease. Only unit counts,
+   statuses and rents, never resident names. Follow the box score pattern: a `rent_roll` schema of
+   its own in `lib/reading/layout.ts` (each report type has its own; one shared schema got too large
+   for the API), counts read by code in `lib/reading/read.ts`, confirmed counts feeding
+   `lib/workspace/occupancy.ts`. `rent_roll` is already an upload type; add it to `READABLE_TYPES` in
+   `lib/reading/run.ts`. The OTP Test workspace has no rent roll
+   yet: DJ uploads one to test.
 2. **Read budget columns from P&Ls.** Fills every "vs. Budget" comparison.
 3. **Financials page** (empty today): income, expenses and NOI by property and month, from the P&Ls
    and T-12s already read. DJ wanted income and expenses per property; the Overview shows NOI only.
 4. **Read capex reports**, for the Renovations and Capital and debt pages (both empty today).
-5. **Operations page** (empty today): decide what it shows and which report it comes from.
+5. **Operations page** (empty today): DJ decides what it shows and which report it comes from.
 6. Collection rate (needs what was billed, not just what's owed) and DSCR (needs loan data).
 
 ## 2. What needs attention
