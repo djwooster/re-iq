@@ -6,6 +6,7 @@ import { useActionState, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/controls";
 import { cn } from "@/lib/cn";
+import { CodeForm } from "./code-form";
 import { requestPasswordReset, signIn, signInWithProvider, signUp, updatePassword, type AuthState, type Provider } from "@/lib/auth/actions";
 
 type Mode = "login" | "signup" | "forgot" | "reset";
@@ -15,11 +16,11 @@ const ACTIONS = { login: signIn, signup: signUp, forgot: requestPasswordReset, r
 const COPY: Record<Mode, { title: string; sub: string; submit: string }> = {
   login: { title: "Sign in", sub: "Portfolio performance from every property, whatever system it runs on.", submit: "Sign in" },
   signup: { title: "Create your workspace", sub: "Start with the reports your property managers already send you.", submit: "Create workspace" },
-  forgot: { title: "Reset your password", sub: "We'll email you a link to choose a new one.", submit: "Send reset link" },
+  forgot: { title: "Reset your password", sub: "We'll email you a code to choose a new one.", submit: "Send code" },
   reset: { title: "Choose a new password", sub: "At least 8 characters.", submit: "Save password" },
 };
 
-/** Errors that arrive in the URL, from auth email links and Google or Microsoft sign-in. */
+/** Errors that arrive in the URL, from Google or Microsoft sign-in. */
 const URL_ERRORS: Record<string, string> = {
   provider: "That sign-in didn't finish. Try again, or use your email and password.",
   "use-password": "Sign in with your email and password.",
@@ -40,46 +41,7 @@ export function AuthForm({ mode, invite }: { mode: Mode; invite?: boolean }) {
   const copy = COPY[mode];
 
   if (state.status === "sent") {
-    return (
-      <div className="text-center">
-        <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-fg">Check your email</h1>
-        <div className={cn(CARD, "mt-6 text-left")}>
-          <p className="text-[13px] leading-[1.6] text-fg-2">
-            {mode === "signup" ? (
-              <>
-                We sent a confirmation link to <span className="font-medium text-fg">{state.email}</span>. Open it to {invite ? "accept your invitation" : "finish creating your workspace"}.
-              </>
-            ) : (
-              <>
-                If <span className="font-medium text-fg">{state.email}</span> has an account, a reset link is on its way.
-              </>
-            )}
-          </p>
-          <p className="mt-3 text-[13px] leading-[1.6] text-fg-3">
-            Not there after a minute? Check your junk folder.
-            {mode === "signup" && (
-              <>
-                {" "}
-                If you already have an account with this email, no new link is sent:{" "}
-                <Link href={invite ? "/invite?mode=login" : "/login"} className="font-medium text-brand hover:underline">
-                  sign in
-                </Link>{" "}
-                or{" "}
-                <Link href="/forgot-password" className="font-medium text-brand hover:underline">
-                  reset your password
-                </Link>
-                .
-              </>
-            )}
-          </p>
-        </div>
-        <p className="mt-5 text-xs text-fg-3">
-          <Link href={invite ? "/invite?mode=login" : "/login"} className="font-medium text-fg-2 hover:text-fg">
-            Back to sign in
-          </Link>
-        </p>
-      </div>
-    );
+    return <CodeForm email={state.email} kind={mode === "forgot" ? "recovery" : "signup"} next={next} invite={invite} card={CARD} />;
   }
 
   const withProviders = (mode === "login" || mode === "signup") && !invite;

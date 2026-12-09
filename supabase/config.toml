@@ -239,8 +239,8 @@ secure_password_change = false
 max_frequency = "1s"
 # Number of characters used in the email OTP.
 otp_length = 6
-# Number of seconds before the email OTP expires (defaults to 1 hour).
-otp_expiry = 3600
+# Number of seconds before the email OTP expires. Sign-up and reset emails carry a 6-digit code, so keep it short.
+otp_expiry = 600
 
 # Use a production-ready SMTP server
 # [auth.email.smtp]
@@ -252,9 +252,9 @@ otp_expiry = 3600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
-# Sign-up confirmation and password reset link straight to our /auth/confirm route with a token hash
-# (server-side flow). {{ .RedirectTo }} is the app's own /auth/confirm?next=… URL, so the link adds
-# its parameters with "&". Used locally and, through the remote below, on production.
+# Sign-up confirmation and password reset emails carry a 6-digit code ({{ .Token }}) that people type
+# into the page they started on (verifyCode in lib/auth/actions.ts), not a link: mail scanners open
+# links and use them up. Used locally and, through the remote below, on production.
 [auth.email.template.confirmation]
 subject = "Confirm your RE-IQ account"
 content_path = "./supabase/templates/confirmation.html"
@@ -442,8 +442,8 @@ enabled = true
 # ---------------------------------------------------------------------------------------------
 # Hosted projects. Everything above configures the LOCAL stack; `supabase config push --remote=<ref>`
 # applies the base config with the matching block below layered on top. Values that differ between
-# local and a hosted project but that we haven't decided to change (pooler sizes, MFA, SMS, OTP
-# length, storage) are pinned to that project's current values so a push changes only what we mean.
+# local and a hosted project but that we haven't decided to change (pooler sizes, MFA, SMS,
+# storage) are pinned to that project's current values so a push changes only what we mean.
 # Leaked-password protection isn't settable here: it's a dashboard toggle.
 
 [remotes.production]
@@ -461,7 +461,7 @@ minimum_password_length = 8
 enable_confirmations = true
 double_confirm_changes = true
 max_frequency = "1m0s"
-otp_length = 8
+otp_length = 6
 
 # Auth email (confirmations, password resets) goes through Resend on our verified domain, reiq.app.
 # The key is never in this file: RESEND_API_KEY comes from the environment when running `config push`.

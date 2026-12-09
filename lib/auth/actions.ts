@@ -17,7 +17,7 @@ const MIN_PASSWORD = 8;
 const TRY_AGAIN = "Something went wrong on our side. Try again shortly.";
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 
-/** The site's own origin, for links in auth emails and OAuth returns. Supabase only accepts allow-listed URLs. */
+/** The site's own origin, for OAuth returns. Supabase only accepts allow-listed URLs. */
 async function origin() {
   const h = await headers();
   return h.get("origin") ?? `https://${h.get("host")}`;
@@ -35,40 +35,51 @@ export async function signIn(_prev: AuthState, fd: FormData): Promise<AuthState>
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password: String(fd.get("password") ?? "") });
   if (error?.code === "email_not_confirmed") {
-    // The password was right; the old link may have expired or been used by a mail scanner. Send a fresh one.
-    const { error: resendError } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: await origin() } });
-    return {
-      status: "error",
-      message: resendError ? "Confirm your email first. We sent a link a moment ago: check your inbox and junk folder." : `Confirm your email first. We just sent a new link to ${email}: check your inbox and junk folder.`,
-    };
+    // The password was right but the email was never confirmed: send a fresh code and ask for it.
+    const { error: resendError } = await supabase.auth.resend({ type: "signup", email });
+    if (resendError) return { status: "error", message: "Confirm your email first. We sent a code a moment ago: check your inbox and junk folder." };
+    return { status: "sent", email };
   }
   if (error) return { status: "error", message: "That email and password don't match an account." };
   redirect(next);
 }
 
+export type CodeKind = "signup" | "recovery";
+
 /**
- * The button on /auth/confirm. Links in auth emails open that page rather than using their token,
- * because mail scanners (Outlook's Safe Links especially) open every link and would use it up.
- * Verifying the token hash signs the user in; the token never reaches the page we redirect to.
+ * The 6-digit code from a sign-up or password reset email. Codes replace links because mail scanners
+ * (Outlook's Safe Links especially) open every link and would use it up. Attempts are rate-limited
+ * per email and IP on top of Supabase's own limit, and fail closed: a code is only 6 digits.
  */
-export async function confirmEmail(_prev: AuthState, fd: FormData): Promise<AuthState> {
+export async function verifyCode(_prev: AuthState, fd: FormData): Promise<AuthState> {
   if (!AUTH_ENABLED) return NOT_CONFIGURED;
-  const tokenHash = str(fd, "token_hash");
-  const type = str(fd, "type");
-  const recovery = type === "recovery";
-  const expired = { status: "error", message: recovery ? "This reset link has expired or was already used. Request a new one." : "This link has expired or was already used. Sign in, and if your email isn't confirmed yet we'll send a new link." } as const;
-  if (!tokenHash || (type !== "email" && !recovery)) return expired;
+  const email = str(fd, "email").toLowerCase();
+  const kind: CodeKind = str(fd, "kind") === "recovery" ? "recovery" : "signup";
+  const token = str(fd, "code").replace(/\D/g, "");
+  if (!EMAIL.test(email)) return { status: "error", message: "Start again from the sign-in page." };
+  if (token.length !== 6) return { status: "error", message: "Enter the 6-digit code from the email." };
+  const limit = await checkLimit("verifyCode", email);
+  if (limit === "unavailable") return { status: "error", message: TRY_AGAIN };
+  if (limit === "limited") return { status: "error", message: "Too many tries. Wait a few minutes, then request a new code." };
 
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
-  if (error) {
-    // A link clicked twice in a browser that's already signed in: let them in rather than showing an error.
-    if (!recovery && (await supabase.auth.getUser()).data.user) redirect(HOME.dashboard);
-    return expired;
-  }
-  // Sign-up links carry no `next`: invited sign-ups (marked in their metadata) go on to accept the invite.
+  const { data, error } = await supabase.auth.verifyOtp({ email, token, type: kind });
+  if (error) return { status: "error", message: "That code is wrong or has expired. Check it, or request a new one." };
+  if (kind === "recovery") redirect("/reset-password");
+  // Invited sign-ups (marked in their metadata) go on to accept the invite.
   const invited = data.user?.user_metadata?.signup_via === "invite";
-  redirect(safeNext(str(fd, "next") || (recovery ? "/reset-password" : invited ? "/invite" : null)));
+  redirect(invited ? "/invite" : safeNext(str(fd, "next")));
+}
+
+/** Sends a new code. Supabase allows one email a minute per address; the form waits that long too. */
+export async function resendCode(email: string, kind: CodeKind): Promise<{ ok: boolean }> {
+  if (!AUTH_ENABLED) return { ok: false };
+  email = email.trim().toLowerCase();
+  if (email.length > 254 || !EMAIL.test(email)) return { ok: false };
+  if ((await checkLimit(kind === "recovery" ? "passwordReset" : "signUp", email)) !== "ok") return { ok: false };
+  const supabase = await createClient();
+  const { error } = kind === "recovery" ? await supabase.auth.resetPasswordForEmail(email) : await supabase.auth.resend({ type: "signup", email });
+  return { ok: !error };
 }
 
 /**
@@ -94,7 +105,7 @@ export async function signUp(_prev: AuthState, fd: FormData): Promise<AuthState>
     email,
     password,
     // Read by the handle_new_user trigger: company names the new org; signup_via=invite skips it.
-    options: { data: invited ? { full_name: name, signup_via: "invite" } : { full_name: name, company }, emailRedirectTo: await origin() },
+    options: { data: invited ? { full_name: name, signup_via: "invite" } : { full_name: name, company } },
   });
   if (error) {
     return { status: "error", message: error.code === "weak_password" ? "Choose a stronger password." : "We couldn't create your account just now. Please try again." };
@@ -128,7 +139,7 @@ export async function requestPasswordReset(_prev: AuthState, fd: FormData): Prom
   if (limit === "unavailable") return { status: "error", message: TRY_AGAIN };
   if (limit === "ok") {
     const supabase = await createClient();
-    await supabase.auth.resetPasswordForEmail(email, { redirectTo: await origin() });
+    await supabase.auth.resetPasswordForEmail(email);
   }
   return { status: "sent", email };
 }
@@ -140,7 +151,7 @@ export async function updatePassword(_prev: AuthState, fd: FormData): Promise<Au
   const supabase = await createClient();
   const { error } = await supabase.auth.updateUser({ password });
   if (error) {
-    return { status: "error", message: error.code === "same_password" ? "Choose a password you haven't used here before." : "That reset link has expired. Request a new one." };
+    return { status: "error", message: error.code === "same_password" ? "Choose a password you haven't used here before." : "Your reset session has expired. Request a new code." };
   }
   redirect(HOME.dashboard);
 }

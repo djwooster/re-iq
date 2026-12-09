@@ -10,10 +10,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * when limited, so limits reveal nothing.
  *
  * If the store is unreachable or not configured: sign-in fails open (people can still get in);
- * sign-up, password reset and invite acceptance fail closed. Both are logged, without personal data.
+ * sign-up, password reset, code checks and invite acceptance fail closed. Both are logged, without personal data.
  */
 
-type Action = "signIn" | "signUp" | "passwordReset" | "acceptInvite" | "upload";
+type Action = "signIn" | "signUp" | "passwordReset" | "verifyCode" | "acceptInvite" | "upload";
 export type Verdict = "ok" | "limited" | "unavailable";
 
 const MINUTE = 60;
@@ -24,6 +24,8 @@ export const LIMITS: Record<Action, { ip: [number, number]; id: [number, number]
   signIn: { ip: [20, 15 * MINUTE], id: [5, 15 * MINUTE] },
   signUp: { ip: [5, HOUR], id: [3, HOUR] },
   passwordReset: { ip: [5, HOUR], id: [3, HOUR] },
+  // Codes are 6 digits and expire in 10 minutes: a handful of typos is fine, guessing is not.
+  verifyCode: { ip: [30, 15 * MINUTE], id: [8, 15 * MINUTE] },
   acceptInvite: { ip: [10, HOUR], id: [5, HOUR] },
   // Per uploader (by user ID); each file counts once. The per-org daily cap is in the database.
   upload: { ip: [300, HOUR], id: [150, HOUR] },
