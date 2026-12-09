@@ -55,10 +55,11 @@ export interface Reading {
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
-export async function readReport(client: Anthropic, fileName: string, bytes: Uint8Array): Promise<Reading> {
+/** `type` is the report type the uploader picked: a hint for which layout to ask for. */
+export async function readReport(client: Anthropic, fileName: string, bytes: Uint8Array, type?: string): Promise<Reading> {
   const started = Date.now();
   const sheets = openWorkbook(bytes);
-  const { layout, usage } = await readLayout(client, fileName, sheets);
+  const { layout, usage } = await readLayout(client, fileName, sheets, type);
   return { ...extract(layout, sheets), usage, ms: Date.now() - started };
 }
 

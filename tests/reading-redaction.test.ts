@@ -54,7 +54,8 @@ function fakeClaude(sent: string[]): Anthropic {
 describe("reading strips personal and bank details", () => {
   it("keeps names, phones and bank numbers out of the request and the saved result, and still reads the amounts", async () => {
     const sent: string[] = [];
-    const reading = await readReport(fakeClaude(sent), "CR_RentRoll_1026.xlsx", rentRoll());
+    // Uploaded as a P&L, so the read asks for line rows (the label column points at the residents).
+    const reading = await readReport(fakeClaude(sent), "CR_RentRoll_1026.xlsx", rentRoll(), "income_statement");
     const saved = JSON.stringify(reading);
 
     for (const secret of [...NAMES, PHONE, "201-7788", BANK, ROUTING]) {

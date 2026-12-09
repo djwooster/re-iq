@@ -52,21 +52,43 @@ const Occupancy = z.object({
   leased_pct_column: z.string().nullable().describe("The report's own leased % column, if shown"),
 });
 
-export const Layout = z.object({
-  report_type: z.enum(["income_statement", "t12", "ar_aging", "box_score", "other"]),
+const ReportType = z.enum(["income_statement", "t12", "ar_aging", "box_score", "other"]);
+type ReportType = z.infer<typeof ReportType>;
+
+/** What every read returns, whatever the report. */
+const Base = {
+  report_type: ReportType,
   property_name: z.string().nullable().describe("Property name as written in the file"),
   period: z.string().nullable().describe("YYYY-MM: the month the report is for (a T-12's latest month)"),
   sheet: z.string().describe("The sheet holding the report's detail"),
-  scale: z.enum(["units", "thousands"]),
+  notes: z.array(z.string()).describe("Anything a reviewer should know: missing months, a label that doesn't match the content, a property or month that disagrees with the file name"),
+};
+const scale = z.enum(["units", "thousands"]);
+
+/*
+ * Claude is asked only for the part of the layout that fits the report: one schema holding every
+ * report type's fields is too large for the API's structured output ("compiled grammar is too large").
+ */
+const Financial = z.object({
+  ...Base,
+  scale,
   label_column: z.string().nullable().describe("Column holding each row's label (account name)"),
   columns: z.array(Column),
-  lines: z.array(Line).describe("Every row with a label and amounts, in order. Empty for an AR aging."),
-  aging: Aging.nullable(),
-  occupancy: Occupancy.nullable().describe("For a box score; null otherwise"),
-  notes: z.array(z.string()).describe("Anything a reviewer should know: missing months, a label that doesn't match the content, a property or month that disagrees with the file name"),
+  lines: z.array(Line).describe("Every row with a label and amounts, in order."),
 });
+const AgingReport = z.object({ ...Base, scale, aging: Aging });
+const BoxScore = z.object({ ...Base, occupancy: Occupancy });
+const Kind = z.object({ report_type: ReportType });
 
-export type Layout = z.infer<typeof Layout>;
+type Family = "financial" | "ar_aging" | "box_score";
+const familyOf = (type: string): Family | null =>
+  type === "income_statement" || type === "t12" ? "financial" : type === "ar_aging" || type === "box_score" ? type : null;
+
+/** The whole layout, as stored and as the code reads it: parts a report type doesn't have are empty. */
+export type Layout = z.infer<typeof Financial> & {
+  aging: z.infer<typeof Aging> | null;
+  occupancy: z.infer<typeof Occupancy> | null;
+};
 
 const SYSTEM = `You read monthly reports that multifamily property managers send to owners, exported from systems like Yardi, Entrata, RealPage, AppFolio and ResMan. You are given a report's cells and describe its layout so code can read the numbers. Never compute or restate amounts; point at rows and columns.
 
@@ -80,21 +102,53 @@ Rules:
 - children lists what a subtotal or total adds, as rows. Use a negative row number for a row it subtracts (for example a vacancy shown as a positive number under rental income). Leave children empty when the total isn't a plain sum of rows shown (NOI computed as income minus expenses, for example); role identifies those.
 - role: total_income for total revenue/income (all operating income), total_expenses for total operating expenses, noi for net operating income. Each at most once.
 - For a T-12, list every month column with its period, and the total column.
-- For a box score, point occupancy at the property total row and the count columns. Leave lines empty and columns empty.
+- For a box score, point occupancy at the property total row and the count columns.
 - scale is thousands only if the report says amounts are in thousands ($000s).
 - Read the month and property from the report's contents, not the file name, and note any disagreement with the file name.
 - Note anything unusual a reviewer should check. Don't note things that are normal for the report type.`;
 
-export async function readLayout(client: Anthropic, fileName: string, sheets: Sheet[]): Promise<{ layout: Layout; usage: Anthropic.Usage }> {
+/**
+ * Reads the layout with the schema for the report's type. The uploader's type is a hint: when it's
+ * "other", or Claude finds the report is another kind, the right schema is used (one more call).
+ */
+export async function readLayout(client: Anthropic, fileName: string, sheets: Sheet[], hint: string = "other"): Promise<{ layout: Layout; usage: Anthropic.Usage }> {
   const body = sheets.map((s) => `### Sheet "${s.name}"${s.hidden ? " (hidden)" : ""}\n${renderSheet(s)}`).join("\n\n");
-  const response = await client.messages.parse({
-    model: MODEL,
-    max_tokens: 16000,
-    output_config: { effort: "low", format: zodOutputFormat(Layout) },
-    system: SYSTEM,
-    messages: [{ role: "user", content: `File name: ${fileName}\n\n${body}` }],
-  });
-  if (response.stop_reason === "refusal") throw new Error("refused");
-  if (!response.parsed_output) throw new Error(`no layout (${response.stop_reason})`);
-  return { layout: response.parsed_output, usage: response.usage };
+  const content = `File name: ${fileName}\n\n${body}`;
+  const calls: Anthropic.Usage[] = [];
+  const ask = async <T extends z.ZodType>(schema: T, instruction?: string): Promise<z.infer<T>> => {
+    const response = await client.messages.parse({
+      model: MODEL,
+      max_tokens: 16000,
+      output_config: { effort: "low", format: zodOutputFormat(schema) },
+      system: instruction ? `${SYSTEM}\n\n${instruction}` : SYSTEM,
+      messages: [{ role: "user", content }],
+    });
+    calls.push(response.usage);
+    if (response.stop_reason === "refusal") throw new Error("refused");
+    if (!response.parsed_output) throw new Error(`no layout (${response.stop_reason})`);
+    return response.parsed_output;
+  };
+  const readAs = (family: Family) =>
+    family === "financial" ? ask(Financial) : family === "ar_aging" ? ask(AgingReport) : ask(BoxScore);
+
+  let family = familyOf(hint) ?? familyOf((await ask(Kind, "Say only which report type this is.")).report_type);
+  let layout = family ? toLayout(await readAs(family)) : null;
+  // The uploader picked one type, the report is another: read it again as what it is.
+  const found = layout ? familyOf(layout.report_type) : null;
+  if (found && found !== family) {
+    family = found;
+    layout = toLayout(await readAs(found));
+  }
+  if (!layout) layout = toLayout({ report_type: "other" as ReportType, property_name: null, period: null, sheet: sheets[0]?.name ?? "", notes: [] });
+  return { layout, usage: total(calls) };
+}
+
+function toLayout(read: Partial<Layout> & Pick<Layout, "report_type" | "property_name" | "period" | "sheet" | "notes">): Layout {
+  return { scale: "units", label_column: null, columns: [], lines: [], aging: null, occupancy: null, ...read };
+}
+
+/** Token counts across every call of one read. */
+function total(calls: Anthropic.Usage[]): Anthropic.Usage {
+  const [first, ...rest] = calls;
+  return rest.reduce((sum, u) => ({ ...sum, input_tokens: sum.input_tokens + u.input_tokens, output_tokens: sum.output_tokens + u.output_tokens }), first);
 }

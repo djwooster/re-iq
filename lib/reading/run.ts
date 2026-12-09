@@ -40,7 +40,7 @@ export async function readUpload(uploadId: string): Promise<void> {
   if (downloadError || !blob) return fail("reading.download_failed", "We couldn't open this file.");
 
   try {
-    const reading = await readReport(new Anthropic(), upload.file_name as string, new Uint8Array(await blob.arrayBuffer()));
+    const reading = await readReport(new Anthropic(), upload.file_name as string, new Uint8Array(await blob.arrayBuffer()), upload.report_type as string);
     const { layout, ...rest } = reading;
     await admin
       .from("report_reads")
