@@ -92,7 +92,9 @@ export default function PrivacyPage() {
           <li>Account information: for as long as your account is open, and for a limited period after it closes.</li>
           <li>Records used to limit sign-in attempts: deleted after about a day.</li>
           <li>Early-access requests: until you ask us to remove them.</li>
-          <li>Customer report data: as set out in our agreement with the customer.</li>
+          <li>
+            Customer report data: as set out in our agreement with the customer. How long reports are kept today is on our <Link href="/security#retention">Security page</Link>.
+          </li>
         </ul>
         <ForCounsel>Set the retention period for closed accounts, and for error and technical records.</ForCounsel>
       </Section>

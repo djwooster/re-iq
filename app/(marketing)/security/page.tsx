@@ -15,11 +15,13 @@ const LIVE = [
   { title: "Careful sign-in", body: "New accounts confirm their email address. You can also sign in with Google or Microsoft. Repeated sign-in attempts are limited to slow down password guessing." },
   { title: "Errors monitored, without personal data", body: "We're alerted when something breaks. Before anything reaches our error monitoring, email addresses are removed and people appear only as an anonymous ID; IP addresses aren't stored." },
   { title: "Hosted in the United States", body: "The app, database and file storage run in the US." },
+  { title: "Built on audited infrastructure", body: "Our database, sign-in and file storage run on Supabase, which is independently audited for SOC 2 Type 2. RE-IQ hasn't had its own SOC 2 audit yet; that's on our roadmap." },
   { title: "Reports read without resident names", body: "Spreadsheet reports are read with Anthropic's Claude, which doesn't train on the data we send it. Resident names, contact details and bank account numbers are removed when a report is read: never in the figures we extract, our logs, or what we send to Claude. Original files are kept as uploaded, privately." },
 ];
 
 const ROADMAP = [
   "Multi-factor sign-in.",
+  "A set retention period: original files deleted automatically after a fixed time, and everything deleted on a fixed schedule after an account closes.",
   "An independent security review.",
   "SOC 2.",
 ];
@@ -47,6 +49,32 @@ export default function SecurityPage() {
             </div>
           ))}
         </div>
+      </Section>
+
+      <Section id="retention" title="How long we keep your reports">
+        <p>
+          When a report is uploaded, we keep three things: the original file, a record of who uploaded it and when, and the figures we read from it. Here&apos;s how long each
+          one stays.
+        </p>
+        <ul>
+          <li>
+            <strong>While your account is open:</strong> reports are kept, privately, until you delete them. There&apos;s no automatic deletion yet (see the roadmap below).
+          </li>
+          <li>
+            <strong>Delete anything, anytime:</strong> an owner can delete one report, a whole property with all its reports, or the account. The original file and the figures
+            read from it are deleted right away, not archived.
+          </li>
+          <li>
+            <strong>Deleting your account:</strong> if you&apos;re the organization&apos;s last owner, everything goes with it: every property, report and file, and access for
+            your team and property managers.
+          </li>
+          <li>
+            <strong>While a file is checked:</strong> uploads wait in a separate private area while we check them, and are removed from it once the check finishes.
+          </li>
+          <li>
+            <strong>Backups:</strong> our database provider keeps backups for recovery. A deleted record can remain in a backup until that backup expires on its regular schedule.
+          </li>
+        </ul>
       </Section>
 
       <Section title="On our roadmap">
