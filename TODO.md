@@ -4,18 +4,18 @@ Goal: upload reports → fix any mapping → see a populated dashboard. In prior
 
 ## Next
 
-1. **Connect the Overview to confirmed reports.** NOI, income and expenses per property and for the
-   portfolio, from confirmed P&Ls and T-12s. Show the latest month with confirmed data (today the
-   tile is fixed to the month being closed, so it can stay empty).
-2. **Keep all 12 months from T-12s.** The reader keeps only the latest month today. Needed for the
+1. **Keep all 12 months from T-12s.** The reader keeps only the latest month today. Needed for the
    NOI-by-month chart; already-confirmed reports must be read again.
-3. **Read rent rolls and box scores.** Fills Units, Physical occupancy and Leased % on the Overview.
-4. **Read budget columns from P&Ls.** Fills every "vs. Budget" comparison.
-5. **Upload checks.** Flag duplicate files, a file named for the wrong property, and generic file
+2. **Read rent rolls and box scores.** Fills Units, Physical occupancy and Leased % on the Overview.
+3. **Read budget columns from P&Ls.** Fills every "vs. Budget" comparison.
+4. **Upload checks.** Flag duplicate files, a file named for the wrong property, and generic file
    names ("Report (3)") that don't match a property.
 
 ## Later
 
+- **"Needs review" badge.** A count on a nav item (likely Reports) when reports are read but not
+  confirmed, and a hint on an empty NOI tile ("4 reports to review"): unconfirmed reports don't
+  count, and nothing says so today.
 - Redesign the visual design of the Review page.
 - Review: a side panel for jumping between reports.
 - Read capex reports (Renovations, Capital pages).

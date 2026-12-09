@@ -2,7 +2,6 @@
 
 import { CircleCheck, FileSpreadsheet, LineChart } from "lucide-react";
 import { useState } from "react";
-import { monthLabel } from "@/lib/workspace/format";
 import { latestPeriod, money, moneyShort, portfolioTotals, propertyTotals, windowMonths, type FiguresByProperty } from "@/lib/workspace/noi";
 import type { Company, Property } from "@/lib/workspace/queries";
 import { Legend } from "./chart";
@@ -32,16 +31,8 @@ export function Overview({ date, closing, figures, properties, companies }: { da
   const ids = properties.map((p) => p.id);
   const latest = latestPeriod(figures, ids);
   const months = latest ? windowMonths(latest, period) : [];
-  const { totals, counted } = portfolioTotals(figures, ids, months);
+  const { totals } = portfolioTotals(figures, ids, months);
   const month = new Date(`${latest ?? closing}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
-  const noiNote = latest
-    ? [
-        period !== "Month" && `Through ${monthLabel(latest)}`,
-        totals ? counted < ids.length && `${counted} of ${ids.length} properties` : months.length > 1 && `Needs all ${months.length} months confirmed`,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : undefined;
 
   return (
     <Page
@@ -56,19 +47,7 @@ export function Overview({ date, closing, figures, properties, companies }: { da
       }
     >
       <section aria-label="Portfolio KPIs" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi
-          label={`NOI · ${period === "Month" ? month : period}`}
-          value={totals ? moneyShort(totals.noi) : DASH}
-          sub={
-            totals && totals.income !== null && totals.expenses !== null ? (
-              <span className="text-fg-3">
-                Income {moneyShort(totals.income)} · Expenses {moneyShort(totals.expenses)}
-              </span>
-            ) : undefined
-          }
-          target={noiNote || undefined}
-          href="/app/financials"
-        />
+        <Kpi label={`NOI · ${period === "Month" ? month : period}`} value={totals ? moneyShort(totals.noi) : DASH} href="/app/financials" />
         <Kpi label="Physical occupancy" value={DASH} href="/app/leasing" />
         <Kpi label="Economic occupancy" value={DASH} href="/app/leasing" />
         <Kpi label="Leased %" value={DASH} href="/app/leasing" />
