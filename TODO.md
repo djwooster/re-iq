@@ -4,9 +4,6 @@ Goal: upload reports → fix any mapping → see a populated dashboard. In prior
 
 ## Now
 
-- **Test box scores (built 2026-12-08, not yet checked by DJ).** Reports → Couldn't read: Try again
-  on Copper Mill's box score (OTP Test workspace), then confirm it under To review; the Overview should show 180 units, 94.4% physical
-  occupancy and 95.0% leased for Copper Mill.
 - **"How RE-IQ reads reports" page, visual, on the website.** For DJ and to share with Brian. Step
   by step with a diagram: upload → private storage → names and bank numbers stripped → what is
   sent to Anthropic (cells only, which model) → what Claude returns (where the numbers are, never
