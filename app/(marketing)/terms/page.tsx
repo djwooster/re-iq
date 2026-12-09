@@ -137,8 +137,6 @@ export default function TermsPage() {
       <Section title="15. Contact">
         <p>
           Questions about these terms: {mail(LEGAL.supportEmail)}.
-          <br />
-          {LEGAL.company}, {LEGAL.mailingAddress}
         </p>
       </Section>
     </LegalPage>

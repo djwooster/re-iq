@@ -112,7 +112,7 @@ export default function PrivacyPage() {
 
       <Section title="Your choices and rights">
         <p>
-          You can ask to see, correct or delete the personal information we hold about you by emailing {mail(LEGAL.privacyEmail)}. We&apos;ll confirm your identity before acting
+          You can ask to see, correct or delete the personal information we hold about you by emailing {mail(LEGAL.supportEmail)}. We&apos;ll confirm your identity before acting
           on the request. If your account belongs to a customer organization, some requests may need that organization&apos;s approval.
         </p>
         <ForCounsel>Add any rights under state privacy laws that apply to us (for example California and Colorado), and how to appeal a decision.</ForCounsel>
@@ -142,9 +142,7 @@ export default function PrivacyPage() {
 
       <Section title="Contact us">
         <p>
-          Questions about this policy or your information: {mail(LEGAL.privacyEmail)}.
-          <br />
-          {LEGAL.company}, {LEGAL.mailingAddress}
+          Questions about this policy or your information: {mail(LEGAL.supportEmail)}.
         </p>
       </Section>
     </LegalPage>

@@ -1,7 +1,6 @@
 /**
- * Facts and placeholders for /privacy, /terms and /security, in one place.
- * Fill the {{…}} values before launch; flip LEGAL_DRAFT to false once counsel signs off on the
- * Privacy Policy and Terms (it hides the draft banner and the notes for counsel).
+ * Facts for /privacy, /terms and /security, in one place. Flip LEGAL_DRAFT to false once counsel
+ * signs off on the Privacy Policy and Terms (it hides the draft banner and the notes for counsel).
  */
 export const LEGAL_DRAFT = true;
 
@@ -9,11 +8,10 @@ export const LEGAL = {
   company: "RE-IQ LLC",
   companyDescription: "a Colorado limited liability company",
   governingLaw: "Colorado",
-  effectiveDate: "{{EFFECTIVE_DATE}}",
-  privacyEmail: "{{PRIVACY_EMAIL}}",
-  securityEmail: "{{SECURITY_EMAIL}}",
-  supportEmail: "{{SUPPORT_EMAIL}}",
-  mailingAddress: "{{MAILING_ADDRESS}}",
+  effectiveDate: "December 8, 2026",
+  // One inbox for now: privacy requests, security reports and questions all go here.
+  securityEmail: "contact@pivotstudio.app",
+  supportEmail: "contact@pivotstudio.app",
 };
 
 /**
