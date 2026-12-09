@@ -1,47 +1,66 @@
 # TODO
 
-Goal: upload reports → fix any mapping → see a populated dashboard. In priority order.
+Goal: RE-IQ creates real value for owners first: upload reports → see a populated dashboard → see
+what needs attention. In priority order. Money (billing, pricing) waits until then.
 
-## Now
-
-- **"How RE-IQ reads reports" page, visual, on the website.** For DJ and to share with Brian. Step
-  by step with a diagram: upload → private storage → names and bank numbers stripped → what is
-  sent to Anthropic (cells only, which model) → what Claude returns (where the numbers are, never
-  the amounts) → our code reads the numbers and checks them → an owner confirms → the dashboard.
-  Also cover what Anthropic keeps and for how long, and what happens when a read fails. Likely
-  /docs or a section linked from /security.
-
-## Next
+## 1. Read reports and show the data
 
 1. **Read rent rolls.** Box scores are read (Units, Physical occupancy, Leased %). Rent rolls give
    the same counts for properties that send one instead, plus loss to lease; only unit counts and
    statuses, never resident names.
 2. **Read budget columns from P&Ls.** Fills every "vs. Budget" comparison.
-3. **Upload checks.** Flag duplicate files, a file named for the wrong property, and generic file
-   names ("Report (3)") that don't match a property.
+3. **Financials page** (empty today): income, expenses and NOI by property and month, from the P&Ls
+   and T-12s already read. DJ wanted income and expenses per property; the Overview shows NOI only.
+4. **Read capex reports**, for the Renovations and Capital and debt pages (both empty today).
+5. **Operations page** (empty today): decide what it shows and which report it comes from.
+6. Collection rate (needs what was billed, not just what's owed) and DSCR (needs loan data).
+
+## 2. What needs attention
+
+1. **Exceptions** (empty today): flag what changed and needs a look: NOI under budget, occupancy
+   or leased falling, AR growing, a report missing for the month.
+2. **Owner report** (empty today): the monthly summary an owner reads.
+3. **"Needs review" badge.** A count on a nav item (likely Reports) when reports are read but not
+   confirmed, and a hint on an empty NOI tile ("4 reports to review"): unconfirmed reports don't
+   count, and nothing says so today.
+
+## 3. Trust and legal
+
+1. **Retention:** decide how long data is kept after an account closes (the code note says 90 days;
+   nothing sets `orgs.cancelled_at` or deletes on a schedule) and whether original files are deleted
+   automatically after a set time. Then build it and move it from roadmap to "In place today" on
+   /security#retention. Add the Supabase backup period there once the plan is known.
+2. **Legal:** Privacy Policy and Terms still show the draft banner and "For counsel" notes until
+   counsel signs off (`LEGAL_DRAFT` in `lib/legal.ts`). Contact is contact@pivotstudio.app; no
+   mailing address yet.
+3. **Remove Start fresh:** the `StartFresh` card in `components/app/settings.tsx` and
+   `lib/workspace/start-fresh.ts`.
+4. **"How RE-IQ reads reports" page, visual, on the website.** For DJ and to share with Brian. Step
+   by step with a diagram: upload → private storage → names and bank numbers stripped → what is
+   sent to Anthropic (cells only, which model) → what Claude returns (where the numbers are, never
+   the amounts) → our code reads the numbers and checks them → an owner confirms → the dashboard.
+   Also cover what Anthropic keeps and for how long, and what happens when a read fails. Likely
+   /docs or a section linked from /security.
+
+## 4. Emails (after collecting user feedback)
+
+Nothing sends email today except Supabase's sign-up and password reset (`sendEmail` in
+`lib/email.ts` is unused). Ask users what they want first. Candidates: reports due (to property
+managers), new reports in or something needs review (to owners), the monthly owner report.
+
+## 5. Reliability
+
+- **Upload checks.** Flag duplicate files, a file named for the wrong property, and generic file
+  names ("Report (3)") that don't match a property.
+- **Why a read failed.** Sentry shows only "reading.failed"; record the error type (never report
+  contents) so a failure can be diagnosed without re-running it by hand.
+- **Clean up abandoned uploads:** a file uploaded to the `incoming` bucket whose check never runs
+  (tab closed mid-upload) stays there. A scheduled cleanup would remove it.
+- **Isolation tests in CI**, so they don't depend on local Supabase running.
 
 ## Later
 
-- **"Needs review" badge.** A count on a nav item (likely Reports) when reports are read but not
-  confirmed, and a hint on an empty NOI tile ("4 reports to review"): unconfirmed reports don't
-  count, and nothing says so today.
 - Redesign the visual design of the Review page.
 - Review: a side panel for jumping between reports.
-- Read capex reports (Renovations, Capital pages).
-- Collection rate (needs what was billed, not just what's owed) and DSCR (needs loan data).
-- Income and expenses per property: DJ wanted them; the Overview shows NOI only (tile and table).
-  Decide: table columns, or the property page.
-- Clean up abandoned uploads: a file uploaded to the `incoming` bucket whose check never runs (tab
-  closed mid-upload) stays there. A scheduled cleanup would remove it.
-
-## Before real customers
-
-- Retention: decide how long data is kept after an account closes (the code note says 90 days;
-  nothing sets `orgs.cancelled_at` or deletes on a schedule) and whether original files are deleted
-  automatically after a set time. Then build it and move it from roadmap to "In place today" on
-  /security#retention. Add the Supabase backup period there once the plan is known.
-- Legal: Privacy Policy and Terms still show the draft banner and "For counsel" notes until counsel
-  signs off (`LEGAL_DRAFT` in `lib/legal.ts`). Contact is contact@pivotstudio.app; no mailing address yet.
-- Remove Start fresh: the `StartFresh` card in `components/app/settings.tsx` and
-  `lib/workspace/start-fresh.ts`.
+- Billing and pricing (no Stripe yet).
 - `CLAUDE.md` still says `/prototype` is frozen; DJ said changes may affect it. Update or drop the line.
