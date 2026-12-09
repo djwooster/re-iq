@@ -4,9 +4,18 @@ Goal: upload reports → fix any mapping → see a populated dashboard. In prior
 
 ## Now
 
-- **Test box scores (shipped 2026-12-08, not yet checked by DJ).** Open Review: Copper Mill's box
-  score (OTP Test workspace) reads on that visit. Confirm it; the Overview should show 180 units,
-  94.4% physical occupancy and 95.0% leased for Copper Mill.
+- **Fix reading (broken 2026-12-08, not pushed).** Adding box scores made the form Claude fills in
+  too large; Anthropic rejects every read ("compiled grammar is too large"). Ask only the questions
+  that fit the report type. Blocks the box score test below.
+- **Test box scores (built 2026-12-08, not yet checked by DJ).** Reports → To review: Copper Mill's box
+  score (OTP Test workspace). Confirm it; the Overview should show 180 units, 94.4% physical
+  occupancy and 95.0% leased for Copper Mill.
+- **"How RE-IQ reads reports" page, visual, on the website.** For DJ and to share with Brian. Step
+  by step with a diagram: upload → private storage → names and bank numbers stripped → what is
+  sent to Anthropic (cells only, which model) → what Claude returns (where the numbers are, never
+  the amounts) → our code reads the numbers and checks them → an owner confirms → the dashboard.
+  Also cover what Anthropic keeps and for how long, and what happens when a read fails. Likely
+  /docs or a section linked from /security.
 
 ## Next
 
