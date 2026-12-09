@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { log } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MODEL } from "./layout";
-import { readReport } from "./read";
+import { monthsFromLayout, readReport, type Figures } from "./read";
 
 /**
  * Reads uploads in the background (after the upload's response, via `after()`), as the service
@@ -61,4 +61,32 @@ export async function readUpload(uploadId: string): Promise<void> {
 /** Starts reading every readable upload of these that hasn't been read (or failed last time). */
 export async function readPending(uploadIds: string[]): Promise<void> {
   await Promise.all(uploadIds.map((id) => readUpload(id)));
+}
+
+/**
+ * Every month's figures for reads stored before the reader kept them (it kept only the report's own
+ * month). Uses the layout already read and the original file: no Claude call, and the read keeps its
+ * status, confirmation and account changes. Callers pass read ids the user may see. Returns what it
+ * filled in, by read id; reads it couldn't open are left as they were.
+ */
+export async function addMissingMonths(readIds: string[]): Promise<Map<string, Record<string, Figures>>> {
+  const filled = new Map<string, Record<string, Figures>>();
+  const admin = createAdminClient();
+  if (!admin || !readIds.length) return filled;
+  const { data } = await admin.from("report_reads").select("id, result, uploads(storage_path)").in("id", readIds).is("result->months", null).not("result->layout", "is", null);
+  await Promise.all(
+    ((data ?? []) as unknown as { id: string; result: Record<string, unknown> & { layout: Parameters<typeof monthsFromLayout>[0] }; uploads: { storage_path: string } | null }[]).map(async (r) => {
+      if (!r.uploads?.storage_path) return;
+      const { data: blob } = await admin.storage.from("reports").download(r.uploads.storage_path);
+      if (!blob) return;
+      try {
+        const months = monthsFromLayout(r.result.layout, new Uint8Array(await blob.arrayBuffer()));
+        const { error } = await admin.from("report_reads").update({ result: { ...r.result, months } }).eq("id", r.id);
+        if (!error) filled.set(r.id, months);
+      } catch {
+        log.warn("reading.months_failed", { read: r.id });
+      }
+    }),
+  );
+  return filled;
 }

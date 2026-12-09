@@ -56,6 +56,20 @@ export function latestPeriod(byProperty: FiguresByProperty, propertyIds: string[
   return latest;
 }
 
+/**
+ * Portfolio NOI for each of the 12 months ending at `end`, for the chart. A month has a value only
+ * when every property reporting in those 12 months has it, so a property starting or stopping
+ * doesn't show as a jump.
+ */
+export function monthlyNoi(byProperty: FiguresByProperty, propertyIds: string[], end: string): { period: string; noi: number | null }[] {
+  const months = windowMonths(end, "T-12");
+  const reporting = propertyIds.filter((id) => months.some((p) => byProperty[id]?.[p]));
+  return months.map((period) => ({
+    period,
+    noi: reporting.length && reporting.every((id) => byProperty[id]?.[period]) ? reporting.reduce((s, id) => s + byProperty[id][period].noi, 0) : null,
+  }));
+}
+
 /** "$1.24M", "$842K", "−$12K": for tiles. */
 export function moneyShort(n: number): string {
   const sign = n < 0 ? "−" : "";

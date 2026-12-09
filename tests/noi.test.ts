@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { latestPeriod, money, moneyShort, portfolioTotals, propertyTotals, windowMonths, type FiguresByProperty } from "@/lib/workspace/noi";
+import { latestPeriod, money, moneyShort, monthlyNoi, portfolioTotals, propertyTotals, windowMonths, type FiguresByProperty } from "@/lib/workspace/noi";
 
 const f = (noi: number, income: number | null = noi * 2, expenses: number | null = noi) => ({ noi, income, expenses });
 
@@ -47,5 +47,21 @@ describe("money", () => {
     expect(moneyShort(-12_300)).toBe("−$12K");
     expect(money(41_200.4)).toBe("$41,200");
     expect(money(-3150)).toBe("−$3,150");
+  });
+});
+
+describe("monthlyNoi", () => {
+  it("charts a month only when every property reporting that year has it", () => {
+    const figures: FiguresByProperty = {
+      a: { "2026-09-01": f(100), "2026-10-01": f(110), "2026-11-01": f(120) },
+      b: { "2026-10-01": f(50), "2026-11-01": f(55) },
+    };
+    const series = monthlyNoi(figures, ["a", "b"], "2026-11-01");
+    expect(series).toHaveLength(12);
+    expect(series.slice(-3)).toEqual([
+      { period: "2026-09-01", noi: null },
+      { period: "2026-10-01", noi: 160 },
+      { period: "2026-11-01", noi: 175 },
+    ]);
   });
 });

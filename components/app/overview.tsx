@@ -2,9 +2,9 @@
 
 import { CircleCheck, FileSpreadsheet, LineChart } from "lucide-react";
 import { useState } from "react";
-import { latestPeriod, money, moneyShort, portfolioTotals, propertyTotals, windowMonths, type FiguresByProperty } from "@/lib/workspace/noi";
+import { latestPeriod, money, moneyShort, monthlyNoi, portfolioTotals, propertyTotals, windowMonths, type FiguresByProperty } from "@/lib/workspace/noi";
 import type { Company, Property } from "@/lib/workspace/queries";
-import { Legend } from "./chart";
+import { Legend, TrendChart } from "./chart";
 import { AddReportsButton } from "./add-reports";
 import { Page } from "./page";
 import { Card, FilterMenu, Kpi, PropertyTd, Row, SpotEmpty, Table, Td, TextLink } from "./ui";
@@ -32,6 +32,8 @@ export function Overview({ date, closing, figures, properties, companies }: { da
   const latest = latestPeriod(figures, ids);
   const months = latest ? windowMonths(latest, period) : [];
   const { totals } = portfolioTotals(figures, ids, months);
+  const chart = latest ? monthlyNoi(figures, ids, latest).map((m) => ({ month: new Date(`${m.period}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }), actual: m.noi })) : [];
+  const charted = chart.filter((m) => m.actual !== null).length >= 2;
   const month = new Date(`${latest ?? closing}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
 
   return (
@@ -56,17 +58,21 @@ export function Overview({ date, closing, figures, properties, companies }: { da
       </section>
 
       <Card title="Portfolio NOI by month">
-        <div className="flex flex-col gap-3">
-          <Legend
-            series={[
-              { key: "actual", label: "Actual", style: "data" },
-              { key: "plan", label: compare, style: "reference" },
-            ]}
-          />
-          <SpotEmpty icons={[<FileSpreadsheet key="FileSpreadsheet" />, <CircleCheck key="CircleCheck" />, <LineChart key="LineChart" />]} title="No NOI data yet" action={<AddReportsButton properties={properties} period={closing} variant="secondary" />}>
-            Add T-12s or monthly P&amp;Ls to chart NOI by month against {compare.toLowerCase()}.
-          </SpotEmpty>
-        </div>
+        {charted ? (
+          <TrendChart data={chart} series={[{ key: "actual", label: "Actual", style: "data" }]} format={money} axisFormat={moneyShort} />
+        ) : (
+          <div className="flex flex-col gap-3">
+            <Legend
+              series={[
+                { key: "actual", label: "Actual", style: "data" },
+                { key: "plan", label: compare, style: "reference" },
+              ]}
+            />
+            <SpotEmpty icons={[<FileSpreadsheet key="FileSpreadsheet" />, <CircleCheck key="CircleCheck" />, <LineChart key="LineChart" />]} title="No NOI data yet" action={<AddReportsButton properties={properties} period={closing} variant="secondary" />}>
+              Add T-12s or monthly P&amp;Ls to chart NOI by month against {compare.toLowerCase()}.
+            </SpotEmpty>
+          </div>
+        )}
       </Card>
 
       <Card title="Properties" flush action={<TextLink href="/app/properties">All properties</TextLink>}>

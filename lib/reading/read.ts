@@ -24,6 +24,8 @@ export interface Reading {
   layout: Layout;
   /** Amounts for the report's month (a T-12's latest month), in dollars. */
   figures: Figures;
+  /** Amounts for every month the report has a column for (all twelve of a T-12), by period (YYYY-MM-01). */
+  months: Record<string, Figures>;
   /** Every row with amounts, for the report's month: what the reviewer sees and can re-map. */
   lines: { row: number; label: string; kind: string; section: string; account: string; confidence: string; amount: number | null }[];
   /** Operating lines summed by owner account, for the report's month. */
@@ -42,6 +44,16 @@ export async function readReport(client: Anthropic, fileName: string, bytes: Uin
   const started = Date.now();
   const sheets = openWorkbook(bytes);
   const { layout, usage } = await readLayout(client, fileName, sheets);
+  return { ...extract(layout, sheets), usage, ms: Date.now() - started };
+}
+
+/** Every month's figures from a layout read earlier, for reads stored before `months` existed. No Claude call. */
+export function monthsFromLayout(layout: Layout, bytes: Uint8Array): Record<string, Figures> {
+  return extract(layout, openWorkbook(bytes)).months;
+}
+
+/** Takes every amount from the cells the layout points at, and checks the report agrees with itself. */
+function extract(layout: Layout, sheets: ReturnType<typeof openWorkbook>): Omit<Reading, "usage" | "ms"> {
   const sheet = sheets.find((s) => s.name === layout.sheet) ?? sheets[0];
   const scale = layout.scale === "thousands" ? 1000 : 1;
   const amount = (row: number, column: string) => {
@@ -84,24 +96,35 @@ export async function readReport(client: Anthropic, fileName: string, bytes: Uin
     }
   }
 
-  const byRole = (role: Layout["lines"][number]["role"]) => {
-    const line = layout.lines.find((l) => l.role === role);
-    return line && current ? amount(line.row, current.column) : null;
+  // Income, expenses and NOI in one column. NOI that disagrees with income − expenses is replaced by
+  // the arithmetic (a broken NOI line); the report's month records that as a check.
+  const figuresIn = (column: string, check: boolean): Figures => {
+    const byRole = (role: Layout["lines"][number]["role"]) => {
+      const line = layout.lines.find((l) => l.role === role);
+      return line ? amount(line.row, column) : null;
+    };
+    const f: Figures = { totalIncome: byRole("total_income"), totalExpenses: byRole("total_expenses"), noi: byRole("noi") };
+    if (f.totalExpenses !== null) f.totalExpenses = Math.abs(f.totalExpenses);
+    if (f.totalIncome !== null && f.totalExpenses !== null) {
+      const expected = f.totalIncome - f.totalExpenses;
+      if (f.noi !== null) {
+        const ok = near(f.noi, expected, tolerance(2));
+        if (check) checks.push({ name: "NOI = income − expenses", ok, detail: ok ? usd(f.noi) : `Report shows NOI ${usd(f.noi)}; income − expenses is ${usd(expected)}` });
+        if (!ok) f.noi = expected;
+      }
+    }
+    return f;
   };
-  const figures: Figures = { totalIncome: byRole("total_income"), totalExpenses: byRole("total_expenses"), noi: byRole("noi") };
-  if (figures.totalExpenses !== null) figures.totalExpenses = Math.abs(figures.totalExpenses);
-  if (figures.totalIncome !== null && figures.totalExpenses !== null && figures.noi !== null) {
-    const expected = figures.totalIncome - figures.totalExpenses;
-    const ok = near(figures.noi, expected, tolerance(2));
-    checks.push({ name: "NOI = income − expenses", ok, detail: ok ? usd(figures.noi) : `Report shows NOI ${usd(figures.noi)}; income − expenses is ${usd(expected)}` });
-    // Trust the arithmetic over a broken NOI line.
-    if (!ok) figures.noi = expected;
-  }
+  const figures: Figures = current ? figuresIn(current.column, true) : { totalIncome: null, totalExpenses: null, noi: null };
+  const months: Record<string, Figures> = {};
+  const actualMonths = monthColumns.filter((c) => !["budget", "variance", "ytd_budget"].includes(c.meaning));
+  for (const col of actualMonths) if (/^\d{4}-\d{2}$/.test(col.period!)) months[`${col.period}-01`] = col === current ? figures : figuresIn(col.column, false);
+  if (current && layout.period && /^\d{4}-\d{2}$/.test(layout.period)) months[`${layout.period}-01`] = figures;
 
   if (layout.report_type === "t12") {
-    const months = [...new Set(monthColumns.map((c) => c.period!))].sort();
-    const ok = months.length === 12 && consecutive(months) && months.at(-1) === layout.period;
-    checks.push({ name: "Twelve consecutive months", ok, detail: `${months.length} months, ${months[0] ?? "?"} to ${months.at(-1) ?? "?"}` });
+    const periods = [...new Set(monthColumns.map((c) => c.period!))].sort();
+    const ok = periods.length === 12 && consecutive(periods) && periods.at(-1) === layout.period;
+    checks.push({ name: "Twelve consecutive months", ok, detail: `${periods.length} months, ${periods[0] ?? "?"} to ${periods.at(-1) ?? "?"}` });
   }
 
   const accounts: Record<string, number> = {};
@@ -115,13 +138,12 @@ export async function readReport(client: Anthropic, fileName: string, bytes: Uin
   return {
     layout,
     figures,
+    months,
     lines: layout.lines.map((l) => ({ row: l.row, label: labelOf(l.row), kind: l.kind, section: l.section, account: l.account, confidence: l.confidence, amount: current ? amount(l.row, current.column) : null })),
     accounts,
     aging: layout.aging ? readAging(layout.aging, amount, checks) : null,
     checks,
     unsure: layout.lines.filter((l) => l.kind === "line" && l.confidence === "low").map((l) => ({ row: l.row, label: labelOf(l.row), account: l.account })),
-    usage,
-    ms: Date.now() - started,
   };
 }
 

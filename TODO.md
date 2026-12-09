@@ -4,11 +4,9 @@ Goal: upload reports → fix any mapping → see a populated dashboard. In prior
 
 ## Next
 
-1. **Keep all 12 months from T-12s.** The reader keeps only the latest month today. Needed for the
-   NOI-by-month chart; already-confirmed reports must be read again.
-2. **Read rent rolls and box scores.** Fills Units, Physical occupancy and Leased % on the Overview.
-3. **Read budget columns from P&Ls.** Fills every "vs. Budget" comparison.
-4. **Upload checks.** Flag duplicate files, a file named for the wrong property, and generic file
+1. **Read rent rolls and box scores.** Fills Units, Physical occupancy and Leased % on the Overview.
+2. **Read budget columns from P&Ls.** Fills every "vs. Budget" comparison.
+3. **Upload checks.** Flag duplicate files, a file named for the wrong property, and generic file
    names ("Report (3)") that don't match a property.
 
 ## Later
