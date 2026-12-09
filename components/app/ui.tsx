@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ChevronRight, MoreHorizontal, Plus, Search, X, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ChevronRight, MoreHorizontal, Plus, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
@@ -408,7 +408,7 @@ export function Button({ onClick, href, variant = "primary", disabled, icon, chi
   if (href) {
     const cls = cn(
       "inline-flex min-w-[100px] shrink-0 items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition-[background-color,border-color,opacity] duration-150",
-      variant === "primary" ? "border-transparent bg-brand text-brand-fg hover:opacity-90" : "border-border bg-surface text-fg hover:border-border-strong hover:bg-surface-2",
+      variant === "primary" ? "border-transparent bg-brand text-brand-fg hover:opacity-90" : "border-border bg-surface text-brand hover:border-border-strong hover:bg-surface-2",
     );
     return (
       <Link href={href} className={cls}>
@@ -501,5 +501,18 @@ export function Kpi({ label, value, target, status, trend, href, sub }: { label:
     </Link>
   ) : (
     <div className={cls}>{body}</div>
+  );
+}
+
+/** Something to check before acting: a warning icon, a short title and one plain sentence. Not for errors. */
+export function Alert({ title, children }: { title: string; children?: React.ReactNode }) {
+  return (
+    <div role="note" className="flex gap-2.5 rounded-md border border-warning/25 bg-warning/[0.06] px-3 py-2.5">
+      <TriangleAlert className="mt-px size-4 shrink-0 text-warning" strokeWidth={1.75} />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <p className="text-xs font-medium text-fg">{title}</p>
+        {children && <p className="text-xs leading-relaxed text-fg-2">{children}</p>}
+      </div>
+    </div>
   );
 }

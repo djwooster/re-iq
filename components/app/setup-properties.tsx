@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
+import { SkipSetup } from "./setup";
 import { Button, Select } from "./ui";
 import { Input, Select as UiSelect } from "@/components/ui/controls";
 import { Drawer, Modal } from "@/components/ui/overlay";
@@ -182,13 +183,13 @@ export function SetupProperties({ properties, uploads, period, inApp }: { proper
 
       <div
         {...getRootProps()}
-        className={cn("flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-center transition-colors duration-200", empty ? "px-6 py-12" : "px-4 py-4", isDragActive ? "border-fg-3 bg-fg/[0.035]" : "border-border-strong/70")}
+        className={cn("flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-center transition-colors duration-200", empty ? "px-6 py-12" : "px-4 py-5", isDragActive ? "border-brand bg-brand-soft" : "border-brand/40")}
       >
         <input {...getInputProps()} aria-label="Add reports" />
-        <div className={cn("flex items-center gap-3", empty && "flex-col gap-2")}>
-          <UploadCloud className={cn(empty ? "size-5" : "size-4", isDragActive ? "text-fg" : "text-fg-3")} strokeWidth={1.5} />
+        <div className="flex flex-col items-center gap-2">
+          <UploadCloud className={cn(empty ? "size-5" : "size-4", isDragActive ? "text-brand" : "text-fg-3")} strokeWidth={1.5} />
           <span className="text-xs">{isDragActive ? "Drop to add" : empty ? "Drop all of this month's reports here" : "Drop more reports"}</span>
-          <span className={cn("flex items-center gap-2", empty && "mt-2")}>
+          <span className="mt-1">
             <Button variant="secondary" onClick={choose} disabled={busy}>
               Choose files
             </Button>
@@ -292,6 +293,7 @@ export function SetupProperties({ properties, uploads, period, inApp }: { proper
       )}
 
       <div className="mt-2 flex items-center justify-end gap-3 border-t border-border pt-5">
+        {!inApp && <SkipSetup />}
         {!inApp && (
           <Button variant="secondary" disabled={busy} onClick={async () => (await save()) && router.push("/")}>
             Save and exit
@@ -492,7 +494,7 @@ function FilesDrawer({
             <input {...getInputProps()} aria-label={`Add reports for ${r.name || "this property"}`} />
             <UploadCloud className="size-4 text-fg-3" strokeWidth={1.5} />
             {isDragActive ? "Drop to add" : "Drop files for this property"}
-            <button type="button" onClick={choose} className="rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium hover:border-border-strong">
+            <button type="button" onClick={choose} className="rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-brand hover:border-border-strong">
               Choose files
             </button>
           </div>

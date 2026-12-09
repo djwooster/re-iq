@@ -120,6 +120,9 @@
   --font-mono: var(--font-geist-sans);
   --text-2xs: 10px;
   --text-2xs--line-height: 14px;
+  /* Tailwind's default is 12px: too small to read comfortably. */
+  --text-xs: 13px;
+  --text-xs--line-height: 18px;
 }
 
 @layer base {

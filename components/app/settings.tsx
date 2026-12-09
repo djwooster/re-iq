@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import type { Account } from "@/lib/workspace/account";
 import { saveThresholds, updateMyName } from "@/lib/workspace/actions";
 import { deleteMyAccount } from "@/lib/workspace/delete-account";
+import { startFresh } from "@/lib/workspace/start-fresh";
 import { ROLE_LABELS } from "@/lib/workspace/format";
 import { CHART_OF_ACCOUNTS, KPIS } from "@/lib/workspace/kpis";
 import type { Property, Threshold } from "@/lib/workspace/queries";
@@ -70,7 +71,12 @@ export function Settings({ account, properties, thresholds }: { account: Account
           ))}
         </Table>
       )}
-      {tab === "workspace" && <Workspace orgName={account.orgName} />}
+      {tab === "workspace" && (
+        <div className="flex flex-col gap-6">
+          <Workspace orgName={account.orgName} />
+          {account.role === "owner" && <StartFresh orgName={account.orgName} />}
+        </div>
+      )}
     </Page>
   );
 }
@@ -151,6 +157,40 @@ function DeleteAccount({ account }: { account: Account }) {
         <div>
           <Button variant="danger-ghost" onClick={remove} disabled={pending || typed.trim() !== "DELETE"}>
             {pending ? "Deleting…" : lastOwner ? "Delete account and organization" : "Delete account"}
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** TESTING ONLY: remove with lib/workspace/start-fresh.ts before real customers. */
+function StartFresh({ orgName }: { orgName: string }) {
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const reset = () =>
+    start(async () => {
+      const result = await startFresh(typed);
+      if (result && !result.ok) setError(result.message);
+    });
+  return (
+    <Card title="Start fresh">
+      <div className="flex max-w-lg flex-col gap-4 text-xs">
+        <p className="leading-relaxed text-fg-2">
+          Deletes every report, file and property in {orgName}, then starts setup again. Your account, team and settings stay. For testing: this can&apos;t be undone.
+        </p>
+        <Field label="Type DELETE to confirm">
+          <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+        </Field>
+        {error && (
+          <p role="alert" className="text-xs text-unfavorable">
+            {error}
+          </p>
+        )}
+        <div>
+          <Button variant="danger-ghost" onClick={reset} disabled={pending || typed.trim() !== "DELETE"}>
+            {pending ? "Deleting…" : "Delete all reports and start fresh"}
           </Button>
         </div>
       </div>

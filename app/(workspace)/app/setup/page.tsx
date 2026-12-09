@@ -31,17 +31,20 @@ async function Setup({ searchParams }: Props) {
   const active = properties.filter((p) => !p.archived_at);
 
   let body: React.ReactNode;
+  let progress = 0;
   if (step === "properties") {
     const period = closePeriod();
     body = <SetupProperties properties={active} uploads={await getUploadsForPeriod(ws, period)} period={period} />;
   } else {
     // Reports the reader couldn't place (type "other") have nothing to review.
-    body = <Review properties={properties} reads={(await loadReview(ws)).filter((r) => !(r.status === "read" && r.report_type === "other"))} />;
+    const reads = (await loadReview(ws)).filter((r) => !(r.status === "read" && r.report_type === "other"));
+    progress = reads.length ? reads.filter((r) => r.status === "confirmed").length / reads.length : 0;
+    body = <Review properties={properties} reads={reads} />;
   }
 
   return (
     <ToastProvider>
-      <SetupFrame step={step} canContinue={active.length > 0} bare={step !== "review"}>
+      <SetupFrame step={step} canContinue={active.length > 0} bare={step !== "review"} progress={progress}>
         {body}
       </SetupFrame>
     </ToastProvider>
