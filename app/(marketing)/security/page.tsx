@@ -89,7 +89,10 @@ export default function SecurityPage() {
       </Section>
 
       <Section id="subprocessors" title="Who helps us run RE-IQ">
-        <p>These companies process data on our behalf to provide the service (our subprocessors). Each one only handles what its job needs.</p>
+        <p>
+          These companies process data on our behalf to provide the service (our subprocessors). Each one only handles what its job needs, and each publishes how it protects
+          data, including its own audits and certifications.
+        </p>
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full border-collapse text-left text-[13px]">
             <thead>
@@ -97,6 +100,7 @@ export default function SecurityPage() {
                 <th scope="col" className="px-3 py-2 font-medium text-fg">Company</th>
                 <th scope="col" className="px-3 py-2 font-medium text-fg">What it does for us</th>
                 <th scope="col" className="px-3 py-2 font-medium text-fg">Where</th>
+                <th scope="col" className="px-3 py-2 font-medium text-fg">Their security</th>
               </tr>
             </thead>
             <tbody>
@@ -105,6 +109,11 @@ export default function SecurityPage() {
                   <td className="px-3 py-2 font-medium whitespace-nowrap text-fg">{s.name}</td>
                   <td className="px-3 py-2">{s.purpose}</td>
                   <td className="px-3 py-2">{s.location}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <a href={s.security} target="_blank" rel="noopener noreferrer">
+                      {new URL(s.security).hostname.replace(/^www\./, "")}
+                    </a>
+                  </td>
                 </tr>
               ))}
             </tbody>

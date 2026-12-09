@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ForCounsel, LegalPage, Section } from "@/components/marketing/legal";
-import { LEGAL } from "@/lib/legal";
+import { LEGAL, SUBPROCESSORS } from "@/lib/legal";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -85,6 +85,17 @@ export default function PrivacyPage() {
           We share information only with companies that help us run the service (our subprocessors, listed on our <Link href="/security#subprocessors">Security page</Link>), when
           the law requires it, or as part of a merger, acquisition or sale of our business, in which case this policy continues to apply to the information transferred.
         </p>
+        <p>Each of these companies publishes how it protects data:</p>
+        <ul>
+          {SUBPROCESSORS.map((s) => (
+            <li key={s.name}>
+              {s.name}:{" "}
+              <a href={s.security} target="_blank" rel="noopener noreferrer">
+                {new URL(s.security).hostname.replace(/^www\./, "")}
+              </a>
+            </li>
+          ))}
+        </ul>
       </Section>
 
       <Section title="How long we keep information">
