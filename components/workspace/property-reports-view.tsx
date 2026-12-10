@@ -3,9 +3,9 @@ import { CircleCheck, FileSpreadsheet, ScanText } from "lucide-react";
 import { SpotEmpty } from "@/components/app/ui";
 import { THead, Table, Td, Th, Tr } from "@/components/ui/table";
 import { reportTypeLabel } from "@/lib/uploads/report-types";
+import { dateLabel, monthLabel, sizeLabel } from "@/lib/workspace/format";
 import type { Upload } from "@/lib/workspace/queries";
 import { DownloadButton } from "./download-button";
-import { dateLabel, monthLabel, sizeLabel } from "./shared";
 
 /** Which reports arrived for each month, who uploaded them, and a download for each. */
 export function PropertyReportsView({ uploads, names }: { uploads: Upload[]; names: Record<string, string> }) {
