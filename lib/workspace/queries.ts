@@ -1,4 +1,5 @@
 import "server-only";
+import { databaseResult } from "@/lib/supabase/result";
 import type { UploaderContext, Workspace } from "./context";
 
 /** Reads for the property, manager and upload screens. All run as the user, under row-level security. */
@@ -48,22 +49,22 @@ export interface PendingInvite {
 const UPLOAD_COLUMNS = "id, property_id, uploaded_by, report_type, period, file_name, size_bytes, version, created_at";
 
 export async function listProperties(ws: Workspace): Promise<Property[]> {
-  const { data } = await ws.supabase.from("properties").select("id, name, address, unit_count, archived_at, management_company_id").eq("org_id", ws.orgId).order("name");
+  const { data } = await databaseResult(ws.supabase.from("properties").select("id, name, address, unit_count, archived_at, management_company_id", { count: "exact" }).eq("org_id", ws.orgId).order("name"), "listProperties");
   return (data ?? []) as Property[];
 }
 
 /** The org's management companies, by name. */
 export async function listCompanies(ws: Workspace): Promise<Company[]> {
-  const { data } = await ws.supabase.from("management_companies").select("id, name, reports_email").eq("org_id", ws.orgId).order("name");
+  const { data } = await databaseResult(ws.supabase.from("management_companies").select("id, name, reports_email").eq("org_id", ws.orgId).order("name"), "listCompanies");
   return (data ?? []) as Company[];
 }
 
 export async function getManagers(ws: Workspace) {
   const [people, access, invites] = await Promise.all([
-    ws.supabase.rpc("org_people", { target_org: ws.orgId }),
-    ws.supabase.from("uploader_property_access").select("user_id, property_id").eq("org_id", ws.orgId),
+    databaseResult(ws.supabase.rpc("org_people", { target_org: ws.orgId }), "getManagers.people"),
+    databaseResult(ws.supabase.from("uploader_property_access").select("user_id, property_id").eq("org_id", ws.orgId), "getManagers.access"),
     ws.role === "owner"
-      ? ws.supabase.from("org_invites").select("id, email, property_ids, expires_at, created_at").eq("org_id", ws.orgId).eq("role", "uploader").is("accepted_at", null).is("revoked_at", null).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false })
+      ? databaseResult(ws.supabase.from("org_invites").select("id, email, property_ids, expires_at, created_at").eq("org_id", ws.orgId).eq("role", "uploader").is("accepted_at", null).is("revoked_at", null).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }), "getManagers.invites")
       : Promise.resolve({ data: [] }),
   ]);
   const grants = new Map<string, string[]>();
@@ -74,9 +75,9 @@ export async function getManagers(ws: Workspace) {
 
 export async function getPropertyReports(ws: Workspace, propertyId: string) {
   const [property, uploads, people] = await Promise.all([
-    ws.supabase.from("properties").select("id, name, address, unit_count, archived_at").eq("id", propertyId).eq("org_id", ws.orgId).maybeSingle(),
-    ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("property_id", propertyId).order("period", { ascending: false }).order("created_at", { ascending: false }),
-    ws.supabase.rpc("org_people", { target_org: ws.orgId }),
+    databaseResult(ws.supabase.from("properties").select("id, name, address, unit_count, archived_at").eq("id", propertyId).eq("org_id", ws.orgId).maybeSingle(), "getPropertyReports.property"),
+    databaseResult(ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("property_id", propertyId).order("period", { ascending: false }).order("created_at", { ascending: false }), "getPropertyReports.uploads"),
+    databaseResult(ws.supabase.rpc("org_people", { target_org: ws.orgId }), "getPropertyReports.people"),
   ]);
   const names = new Map(((people.data ?? []) as Person[]).map((p) => [p.user_id, p.full_name || p.email]));
   return { property: property.data as Property | null, uploads: (uploads.data ?? []) as Upload[], names: Object.fromEntries(names) as Record<string, string> };
@@ -84,7 +85,7 @@ export async function getPropertyReports(ws: Workspace, propertyId: string) {
 
 /** Every upload in the org for one month (`period` is YYYY-MM-01), newest first. */
 export async function getUploadsForPeriod(ws: Workspace, period: string): Promise<Upload[]> {
-  const { data } = await ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).eq("period", period).order("created_at", { ascending: false });
+  const { data } = await databaseResult(ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).eq("period", period).order("created_at", { ascending: false }), "getUploadsForPeriod");
   return (data ?? []) as Upload[];
 }
 
@@ -92,7 +93,7 @@ export async function getUploadsForPeriod(ws: Workspace, period: string): Promis
 export async function getLatestReports(ws: Workspace, types: string[], propertyId?: string): Promise<Upload[]> {
   let query = ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).in("report_type", types).order("created_at", { ascending: false });
   if (propertyId) query = query.eq("property_id", propertyId);
-  const { data } = await query;
+  const { data } = await databaseResult(query, "getLatestReports");
   const seen = new Set<string>();
   return ((data ?? []) as Upload[]).filter((u) => {
     const key = `${u.property_id}:${u.report_type}`;
@@ -110,19 +111,19 @@ export interface Threshold {
 
 /** Saved targets for the org: all-properties rows (property_id null) and per-property overrides. */
 export async function getThresholds(ws: Workspace): Promise<Threshold[]> {
-  const { data } = await ws.supabase.from("org_thresholds").select("property_id, kpi, target").eq("org_id", ws.orgId);
+  const { data } = await databaseResult(ws.supabase.from("org_thresholds").select("property_id, kpi, target").eq("org_id", ws.orgId), "getThresholds");
   return (data ?? []) as Threshold[];
 }
 
 /** The properties this uploader may upload to (row-level security returns only their grants). */
 export async function getUploaderProperties(ctx: UploaderContext): Promise<Property[]> {
-  const { data } = await ctx.supabase.from("properties").select("id, name, address, unit_count, archived_at").eq("org_id", ctx.orgId).is("archived_at", null).order("name");
+  const { data } = await databaseResult(ctx.supabase.from("properties").select("id, name, address, unit_count, archived_at").eq("org_id", ctx.orgId).is("archived_at", null).order("name"), "getUploaderProperties");
   return (data ?? []) as Property[];
 }
 
 /** Everything this uploader has uploaded for the property, any month. */
 export async function getUploaderHistory(ctx: UploaderContext, propertyId: string): Promise<Upload[]> {
-  const { data } = await ctx.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("property_id", propertyId).eq("uploaded_by", ctx.userId).order("created_at", { ascending: false });
+  const { data } = await databaseResult(ctx.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("property_id", propertyId).eq("uploaded_by", ctx.userId).order("created_at", { ascending: false }), "getUploaderHistory");
   return (data ?? []) as Upload[];
 }
 
@@ -141,15 +142,15 @@ export interface ReportRead {
 
 /** What was read from the org's uploads, newest upload first. */
 export async function getReportReads(ws: Workspace): Promise<ReportRead[]> {
-  const { data } = await ws.supabase.from("report_reads").select("id, upload_id, property_id, status, report_type, period, result, overrides, error, uploads(file_name, created_at)").eq("org_id", ws.orgId).order("created_at", { ascending: false });
+  const { data } = await databaseResult(ws.supabase.from("report_reads").select("id, upload_id, property_id, status, report_type, period, result, overrides, error, uploads(file_name, created_at)").eq("org_id", ws.orgId).order("created_at", { ascending: false }), "getReportReads");
   return (data ?? []) as unknown as ReportRead[];
 }
 
 /** Uploads in the org that have never been read, for starting reads. A failed read is retried on request, not on every visit. */
 export async function getUnreadUploads(ws: Workspace): Promise<Pick<Upload, "id" | "property_id" | "report_type" | "file_name" | "created_at">[]> {
   const [uploads, reads] = await Promise.all([
-    ws.supabase.from("uploads").select("id, property_id, report_type, file_name, created_at").eq("org_id", ws.orgId),
-    ws.supabase.from("report_reads").select("upload_id").eq("org_id", ws.orgId),
+    databaseResult(ws.supabase.from("uploads").select("id, property_id, report_type, file_name, created_at").eq("org_id", ws.orgId), "getUnreadUploads.uploads"),
+    databaseResult(ws.supabase.from("report_reads").select("upload_id").eq("org_id", ws.orgId), "getUnreadUploads.reads"),
   ]);
   const done = new Set(((reads.data ?? []) as { upload_id: string }[]).map((r) => r.upload_id));
   return ((uploads.data ?? []) as Pick<Upload, "id" | "property_id" | "report_type" | "file_name" | "created_at">[]).filter((u) => !done.has(u.id));
@@ -163,9 +164,9 @@ export interface ReportRow extends Upload {
 /** Every upload in the org, newest first, with who sent it and how far reading got. */
 export async function getReports(ws: Workspace, limit = 500): Promise<ReportRow[]> {
   const [uploads, reads, people] = await Promise.all([
-    ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).order("created_at", { ascending: false }).limit(limit),
-    ws.supabase.from("report_reads").select("id, upload_id, status, report_type, period").eq("org_id", ws.orgId),
-    ws.supabase.rpc("org_people", { target_org: ws.orgId }),
+    databaseResult(ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).order("created_at", { ascending: false }).limit(limit), "getReports.uploads"),
+    databaseResult(ws.supabase.from("report_reads").select("id, upload_id, status, report_type, period").eq("org_id", ws.orgId), "getReports.reads"),
+    databaseResult(ws.supabase.rpc("org_people", { target_org: ws.orgId }), "getReports.people"),
   ]);
   const names = new Map(((people.data ?? []) as Person[]).map((p) => [p.user_id, p.full_name || p.email]));
   const byUpload = new Map(((reads.data ?? []) as (Pick<ReportRead, "id" | "status" | "report_type" | "period"> & { upload_id: string })[]).map((r) => [r.upload_id, r]));
@@ -175,8 +176,8 @@ export async function getReports(ws: Workspace, limit = 500): Promise<ReportRow[
 /** One upload and what was read from it. */
 export async function getReport(ws: Workspace, uploadId: string): Promise<{ upload: Upload; read: ReportRead | null } | null> {
   const [upload, read] = await Promise.all([
-    ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).eq("id", uploadId).maybeSingle(),
-    ws.supabase.from("report_reads").select("id, upload_id, property_id, status, report_type, period, result, overrides, error, uploads(file_name, created_at)").eq("org_id", ws.orgId).eq("upload_id", uploadId).maybeSingle(),
+    databaseResult(ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).eq("id", uploadId).maybeSingle(), "getReport.upload"),
+    databaseResult(ws.supabase.from("report_reads").select("id, upload_id, property_id, status, report_type, period, result, overrides, error, uploads(file_name, created_at)").eq("org_id", ws.orgId).eq("upload_id", uploadId).maybeSingle(), "getReport.read"),
   ]);
   if (!upload.data) return null;
   return { upload: upload.data as Upload, read: (read.data as unknown as ReportRead | null) ?? null };

@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import type { JwtPayload, SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_ENABLED, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./env";
+import { verifiedClaims } from "@/lib/auth/access-rules";
 
 /**
  * Refreshes the Supabase session on each request and returns the verified claims (or null).
@@ -24,6 +25,6 @@ export async function updateSession(request: NextRequest): Promise<{ response: N
   });
 
   // Nothing between createServerClient and getClaims: it verifies the token and refreshes it if needed.
-  const { data } = await supabase.auth.getClaims();
-  return { response, claims: data?.claims ?? null, supabase };
+  const claims = await verifiedClaims(supabase);
+  return { response, claims, supabase };
 }

@@ -4,6 +4,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AUTH_ENABLED } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
+import { databaseResult } from "@/lib/supabase/result";
+import { log } from "@/lib/logger";
 import { HOME } from "./access-rules";
 import { checkLimit } from "./rate-limit";
 import { safeNext } from "./redirect";
@@ -37,10 +39,17 @@ export async function signIn(_prev: AuthState, fd: FormData): Promise<AuthState>
   if (error?.code === "email_not_confirmed") {
     // The password was right but the email was never confirmed: send a fresh code and ask for it.
     const { error: resendError } = await supabase.auth.resend({ type: "signup", email });
-    if (resendError) return { status: "error", message: "Confirm your email first. We sent a code a moment ago: check your inbox and junk folder." };
+    if (resendError) {
+      log.error("auth.resend_failed");
+      return { status: "error", message: "Confirm your email first. We couldn't send a new code just now. Try again shortly." };
+    }
     return { status: "sent", email };
   }
-  if (error) return { status: "error", message: "That email and password don't match an account." };
+  if (error?.code === "invalid_credentials") return { status: "error", message: "That email and password don't match an account." };
+  if (error) {
+    log.error("auth.sign_in_failed");
+    return { status: "error", message: TRY_AGAIN };
+  }
   redirect(next);
 }
 
@@ -64,7 +73,11 @@ export async function verifyCode(_prev: AuthState, fd: FormData): Promise<AuthSt
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.verifyOtp({ email, token, type: kind });
-  if (error) return { status: "error", message: "That code is wrong or has expired. Check it, or request a new one." };
+  if (error?.code === "otp_expired") return { status: "error", message: "That code is wrong or has expired. Check it, or request a new one." };
+  if (error) {
+    log.error("auth.verify_failed");
+    return { status: "error", message: TRY_AGAIN };
+  }
   if (kind === "recovery") redirect("/reset-password");
   // Invited sign-ups (marked in their metadata) go on to accept the invite.
   const invited = data.user?.user_metadata?.signup_via === "invite";
@@ -79,6 +92,7 @@ export async function resendCode(email: string, kind: CodeKind): Promise<{ ok: b
   if ((await checkLimit(kind === "recovery" ? "passwordReset" : "signUp", email)) !== "ok") return { ok: false };
   const supabase = await createClient();
   const { error } = kind === "recovery" ? await supabase.auth.resetPasswordForEmail(email) : await supabase.auth.resend({ type: "signup", email });
+  if (error) log.error("auth.resend_failed");
   return { ok: !error };
 }
 
@@ -108,6 +122,7 @@ export async function signUp(_prev: AuthState, fd: FormData): Promise<AuthState>
     options: { data: invited ? { full_name: name, signup_via: "invite" } : { full_name: name, company } },
   });
   if (error) {
+    if (error.code !== "weak_password") log.error("auth.sign_up_failed");
     return { status: "error", message: error.code === "weak_password" ? "Choose a stronger password." : "We couldn't create your account just now. Please try again." };
   }
   // With email confirmation off (local only), Supabase signs the user straight in.
@@ -126,7 +141,10 @@ export async function signInWithProvider(provider: Provider, next: string): Prom
       scopes: provider === "azure" ? "email" : undefined,
     },
   });
-  if (error || !data.url) return { status: "error", message: "That sign-in option isn't available right now." };
+  if (error || !data.url) {
+    log.error("auth.provider_failed");
+    return { status: "error", message: "That sign-in option isn't available right now." };
+  }
   redirect(data.url);
 }
 
@@ -139,7 +157,9 @@ export async function requestPasswordReset(_prev: AuthState, fd: FormData): Prom
   if (limit === "unavailable") return { status: "error", message: TRY_AGAIN };
   if (limit === "ok") {
     const supabase = await createClient();
-    await supabase.auth.resetPasswordForEmail(email);
+    // Keep the same public response for all addresses to avoid account enumeration.
+    const result = await supabase.auth.resetPasswordForEmail(email).catch(() => ({ error: true }));
+    if (result.error) log.error("auth.password_reset_failed");
   }
   return { status: "sent", email };
 }
@@ -151,13 +171,16 @@ export async function updatePassword(_prev: AuthState, fd: FormData): Promise<Au
   const supabase = await createClient();
   const { error } = await supabase.auth.updateUser({ password });
   if (error) {
-    return { status: "error", message: error.code === "same_password" ? "Choose a password you haven't used here before." : "Your reset session has expired. Request a new code." };
+    if (error.code === "same_password") return { status: "error", message: "Choose a password you haven't used here before." };
+    if (["session_not_found", "session_expired", "bad_jwt", "user_not_found"].includes(error.code ?? "")) return { status: "error", message: "Your reset session has expired. Request a new code." };
+    log.error("auth.password_update_failed");
+    return { status: "error", message: TRY_AGAIN };
   }
   redirect(HOME.dashboard);
 }
 
 /** Signs out this browser only; Supabase's default would end the person's sessions everywhere, localhost and prod included. */
 export async function signOut(): Promise<void> {
-  if (AUTH_ENABLED) await (await createClient()).auth.signOut({ scope: "local" });
+  if (AUTH_ENABLED) await databaseResult((await createClient()).auth.signOut({ scope: "local" }), "auth.sign_out");
   redirect("/login");
 }

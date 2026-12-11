@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getWorkspace } from "./context";
 import { log } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { databaseResult } from "@/lib/supabase/result";
 import { readUpload } from "@/lib/reading/run";
 import { CHART_OF_ACCOUNTS, KPIS } from "./kpis";
 
@@ -19,7 +20,7 @@ export type InviteResult = { ok: true; url: string } | { ok: false; message: str
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OWNERS_ONLY = { ok: false, message: "Only owners can change this." } as const;
-const TRY_AGAIN = { ok: false, message: "That didn't save. Try again." } as const;
+const TRY_AGAIN = { ok: false, message: "We couldn't confirm that change. Refresh to check before trying again." } as const;
 
 const refresh = () => revalidatePath("/app", "layout");
 
@@ -40,7 +41,10 @@ export async function createProperty(fd: FormData): Promise<Result> {
   const parsed = readProperty(fd);
   if ("error" in parsed) return { ok: false, message: parsed.error! };
   const { error } = await ws.supabase.from("properties").insert({ org_id: ws.orgId, ...parsed.value });
-  if (error) return TRY_AGAIN;
+  if (error) {
+    log.error("workspace.createProperty_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true };
 }
@@ -50,8 +54,11 @@ export async function updateProperty(id: string, fd: FormData): Promise<Result> 
   if (ws.role !== "owner" || !UUID.test(id)) return OWNERS_ONLY;
   const parsed = readProperty(fd);
   if ("error" in parsed) return { ok: false, message: parsed.error! };
-  const { error } = await ws.supabase.from("properties").update(parsed.value).eq("id", id).eq("org_id", ws.orgId);
-  if (error) return TRY_AGAIN;
+  const { error } = await ws.supabase.from("properties").update(parsed.value).eq("id", id).eq("org_id", ws.orgId).select("id").single();
+  if (error) {
+    log.error("workspace.updateProperty_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true };
 }
@@ -68,7 +75,10 @@ export async function addPropertyNamed(raw: string): Promise<{ ok: true; id: str
   const name = readName(raw);
   if (!name) return { ok: false, message: "Give the property a name (up to 120 characters)." };
   const { data, error } = await ws.supabase.from("properties").insert({ org_id: ws.orgId, name }).select("id").single();
-  if (error || !data) return TRY_AGAIN;
+  if (error || !data) {
+    log.error("workspace.addPropertyNamed_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true, id: data.id as string };
 }
@@ -79,8 +89,11 @@ export async function renameProperty(id: string, raw: string): Promise<Result> {
   if (ws.role !== "owner" || !UUID.test(id)) return OWNERS_ONLY;
   const name = readName(raw);
   if (!name) return { ok: false, message: "Give the property a name (up to 120 characters)." };
-  const { error } = await ws.supabase.from("properties").update({ name }).eq("id", id).eq("org_id", ws.orgId);
-  if (error) return TRY_AGAIN;
+  const { error } = await ws.supabase.from("properties").update({ name }).eq("id", id).eq("org_id", ws.orgId).select("id").single();
+  if (error) {
+    log.error("workspace.renameProperty_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true };
 }
@@ -89,8 +102,11 @@ export async function renameProperty(id: string, raw: string): Promise<Result> {
 export async function setPropertyArchived(id: string, archived: boolean): Promise<Result> {
   const ws = await getWorkspace();
   if (ws.role !== "owner" || !UUID.test(id)) return OWNERS_ONLY;
-  const { error } = await ws.supabase.from("properties").update({ archived_at: archived ? new Date().toISOString() : null }).eq("id", id).eq("org_id", ws.orgId);
-  if (error) return TRY_AGAIN;
+  const { error } = await ws.supabase.from("properties").update({ archived_at: archived ? new Date().toISOString() : null }).eq("id", id).eq("org_id", ws.orgId).select("id").single();
+  if (error) {
+    log.error("workspace.setPropertyArchived_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true };
 }
@@ -104,20 +120,25 @@ export async function deleteProperty(id: string, confirm: string): Promise<Resul
   if (ws.role !== "owner" || !UUID.test(id)) return OWNERS_ONLY;
   if (confirm.trim() !== "DELETE") return { ok: false, message: "Type DELETE to confirm." };
   // Read as the user first: row-level security confirms the property is in their org.
-  const { data: property } = await ws.supabase.from("properties").select("id").eq("id", id).eq("org_id", ws.orgId).maybeSingle();
+  const { data: property } = await databaseResult(ws.supabase.from("properties").select("id").eq("id", id).eq("org_id", ws.orgId).maybeSingle(), "deleteProperty.lookup");
   if (!property) return TRY_AGAIN;
   const admin = createAdminClient();
   if (!admin) return TRY_AGAIN;
-  const { data: uploads, error: listError } = await admin.from("uploads").select("storage_path").eq("property_id", id).eq("org_id", ws.orgId);
-  if (listError) return TRY_AGAIN;
+  const { data: uploads } = await databaseResult(admin.from("uploads").select("storage_path", { count: "exact" }).eq("property_id", id).eq("org_id", ws.orgId), "deleteProperty.files");
   const paths = (uploads ?? []).map((u) => u.storage_path as string);
   for (let i = 0; i < paths.length; i += 500) {
     const { error } = await admin.storage.from("reports").remove(paths.slice(i, i + 500));
-    if (error) return TRY_AGAIN;
+    if (error) {
+      log.error("workspace.deleteProperty_failed");
+      return TRY_AGAIN;
+    }
   }
   // Uploads, reads and manager access go with it (on delete cascade).
-  const { error } = await admin.from("properties").delete().eq("id", id).eq("org_id", ws.orgId);
-  if (error) return TRY_AGAIN;
+  const { error } = await admin.from("properties").delete().eq("id", id).eq("org_id", ws.orgId).select("id").single();
+  if (error) {
+    log.error("workspace.deleteProperty_failed");
+    return TRY_AGAIN;
+  }
   log.info("property.deleted", { property: id, org: ws.orgId, by: ws.userId, files: paths.length });
   refresh();
   return { ok: true };
@@ -131,7 +152,12 @@ export async function inviteUploader(email: string, propertyIds: string[]): Prom
   if (normalized.length > 254 || !EMAIL.test(normalized)) return { ok: false, message: "That doesn't look like an email address." };
   if (!propertyIds.every((p) => UUID.test(p))) return TRY_AGAIN;
   const { data: token, error } = await ws.supabase.rpc("create_org_invite", { target_org: ws.orgId, invite_email: normalized, invite_role: "uploader", property_ids: propertyIds });
-  if (error || typeof token !== "string") return { ok: false, message: "This person can't be invited to your organization." };
+  if ((error?.code === "23514" && ["invite_conflict", "invalid_property"].includes(error.message)) ||
+    (error?.code === "42501" && error.message === "not_allowed")) return { ok: false, message: "This person can't be invited to your organization." };
+  if (error || typeof token !== "string") {
+    log.error("invite.create_failed");
+    return TRY_AGAIN;
+  }
   const h = await headers();
   const origin = h.get("origin") ?? `https://${h.get("host")}`;
   refresh();
@@ -141,8 +167,12 @@ export async function inviteUploader(email: string, propertyIds: string[]): Prom
 export async function revokePendingInvite(inviteId: string): Promise<Result> {
   const ws = await getWorkspace();
   if (ws.role !== "owner" || !UUID.test(inviteId)) return OWNERS_ONLY;
-  const { error } = await ws.supabase.rpc("revoke_org_invite", { invite_id: inviteId });
-  if (error) return TRY_AGAIN;
+  const { data, error } = await ws.supabase.rpc("revoke_org_invite", { invite_id: inviteId });
+  if (error) {
+    log.error("workspace.revokePendingInvite_failed");
+    return TRY_AGAIN;
+  }
+  if (data !== true) return { ok: false, message: "This invite is no longer pending. Refresh to see its current status." };
   refresh();
   return { ok: true };
 }
@@ -152,7 +182,10 @@ export async function setUploaderAccess(userId: string, propertyIds: string[]): 
   const ws = await getWorkspace();
   if (ws.role !== "owner" || !UUID.test(userId) || !propertyIds.every((p) => UUID.test(p))) return OWNERS_ONLY;
   const { error } = await ws.supabase.rpc("set_uploader_access", { target_org: ws.orgId, target_user: userId, property_ids: propertyIds });
-  if (error) return TRY_AGAIN;
+  if (error) {
+    log.error("workspace.setUploaderAccess_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true };
 }
@@ -162,7 +195,10 @@ export async function removeUploader(userId: string): Promise<Result> {
   const ws = await getWorkspace();
   if (ws.role !== "owner" || !UUID.test(userId)) return OWNERS_ONLY;
   const { error } = await ws.supabase.rpc("remove_uploader", { target_org: ws.orgId, target_user: userId });
-  if (error) return TRY_AGAIN;
+  if (error) {
+    log.error("workspace.removeUploader_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true };
 }
@@ -173,7 +209,10 @@ export async function updateMyName(name: string): Promise<Result> {
   const value = name.trim();
   if (!value || value.length > 100) return { ok: false, message: "Enter your name (up to 100 characters)." };
   const { error } = await ws.supabase.auth.updateUser({ data: { full_name: value } });
-  if (error) return TRY_AGAIN;
+  if (error) {
+    log.error("workspace.updateMyName_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true };
 }
@@ -182,7 +221,10 @@ export async function updateMyName(name: string): Promise<Result> {
 export async function completeSetup(): Promise<Result> {
   const ws = await getWorkspace();
   const { error } = await ws.supabase.rpc("complete_setup", { target_org: ws.orgId });
-  if (error) return TRY_AGAIN;
+  if (error) {
+    log.error("workspace.completeSetup_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true };
 }
@@ -193,7 +235,10 @@ export async function renameOrg(name: string): Promise<Result> {
   const value = name.trim();
   if (!value || value.length > 120) return { ok: false, message: "Enter a name (up to 120 characters)." };
   const { error } = await ws.supabase.rpc("rename_org", { target_org: ws.orgId, new_name: value });
-  if (error) return TRY_AGAIN;
+  if (error) {
+    log.error("workspace.renameOrg_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true };
 }
@@ -212,10 +257,16 @@ export async function saveThresholds(propertyId: string | null, targets: Record<
   if (rows.some((r) => !r.target || r.target.length > 200)) return { ok: false, message: "Each target needs some text (up to 200 characters)." };
   const scope = ws.supabase.from("org_thresholds").delete().eq("org_id", ws.orgId);
   const { error: clearError } = await (propertyId ? scope.eq("property_id", propertyId) : scope.is("property_id", null));
-  if (clearError) return TRY_AGAIN;
+  if (clearError) {
+    log.error("workspace.saveThresholds_failed");
+    return TRY_AGAIN;
+  }
   if (rows.length) {
     const { error } = await ws.supabase.from("org_thresholds").insert(rows.map((r) => ({ org_id: ws.orgId, property_id: propertyId, ...r })));
-    if (error) return TRY_AGAIN;
+    if (error) {
+      log.error("workspace.saveThresholds_failed");
+      return { ok: false, message: "Your targets weren't fully saved. Refresh to check them before trying again." };
+    }
   }
   refresh();
   return { ok: true };
@@ -229,7 +280,10 @@ export async function confirmReportRead(id: string, overrides: Record<string, st
   const entries = Object.entries(overrides ?? {});
   if (entries.length > 500 || !entries.every(([row, account]) => /^\d{1,6}$/.test(row) && accounts.has(account))) return TRY_AGAIN;
   const { error } = await ws.supabase.rpc("confirm_report_read", { read_id: id, account_overrides: Object.fromEntries(entries) });
-  if (error) return TRY_AGAIN;
+  if (error) {
+    log.error("workspace.confirmReportRead_failed");
+    return TRY_AGAIN;
+  }
   refresh();
   return { ok: true };
 }
@@ -238,7 +292,7 @@ export async function confirmReportRead(id: string, overrides: Record<string, st
 export async function retryReportRead(uploadId: string): Promise<Result> {
   const ws = await getWorkspace();
   if (!UUID.test(uploadId)) return TRY_AGAIN;
-  const { data } = await ws.supabase.from("report_reads").select("id").eq("upload_id", uploadId).eq("org_id", ws.orgId).eq("status", "failed").maybeSingle();
+  const { data } = await databaseResult(ws.supabase.from("report_reads").select("id").eq("upload_id", uploadId).eq("org_id", ws.orgId).eq("status", "failed").maybeSingle(), "retryReportRead.lookup");
   if (!data) return TRY_AGAIN;
   await readUpload(uploadId);
   refresh();
@@ -251,14 +305,20 @@ export async function deleteReport(uploadId: string): Promise<Result> {
   if (ws.role !== "owner") return OWNERS_ONLY;
   if (!UUID.test(uploadId)) return TRY_AGAIN;
   // Read as the user first: row-level security confirms the report is in their org.
-  const { data: upload } = await ws.supabase.from("uploads").select("id, storage_path").eq("id", uploadId).eq("org_id", ws.orgId).maybeSingle();
+  const { data: upload } = await databaseResult(ws.supabase.from("uploads").select("id, storage_path").eq("id", uploadId).eq("org_id", ws.orgId).maybeSingle(), "deleteReport.lookup");
   if (!upload) return TRY_AGAIN;
   const admin = createAdminClient();
   if (!admin) return TRY_AGAIN;
   const { error: storageError } = await admin.storage.from("reports").remove([upload.storage_path as string]);
-  if (storageError) return TRY_AGAIN;
-  const { error } = await admin.from("uploads").delete().eq("id", uploadId).eq("org_id", ws.orgId);
-  if (error) return TRY_AGAIN;
+  if (storageError) {
+    log.error("workspace.deleteReport_failed");
+    return TRY_AGAIN;
+  }
+  const { error } = await admin.from("uploads").delete().eq("id", uploadId).eq("org_id", ws.orgId).select("id").single();
+  if (error) {
+    log.error("workspace.deleteReport_failed");
+    return TRY_AGAIN;
+  }
   log.info("report.deleted", { upload: uploadId, org: ws.orgId, by: ws.userId });
   refresh();
   return { ok: true };
@@ -268,11 +328,11 @@ export async function deleteReport(uploadId: string): Promise<Result> {
 export async function rereadReport(uploadId: string): Promise<Result> {
   const ws = await getWorkspace();
   if (!UUID.test(uploadId)) return TRY_AGAIN;
-  const { data } = await ws.supabase.from("uploads").select("id").eq("id", uploadId).eq("org_id", ws.orgId).maybeSingle();
+  const { data } = await databaseResult(ws.supabase.from("uploads").select("id").eq("id", uploadId).eq("org_id", ws.orgId).maybeSingle(), "rereadReport.lookup");
   if (!data) return TRY_AGAIN;
   const admin = createAdminClient();
   if (!admin) return TRY_AGAIN;
-  await admin.from("report_reads").delete().eq("upload_id", uploadId).neq("status", "confirmed");
+  await databaseResult(admin.from("report_reads").delete().eq("upload_id", uploadId).neq("status", "confirmed"), "rereadReport.clear");
   await readUpload(uploadId);
   refresh();
   return { ok: true };

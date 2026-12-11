@@ -8,6 +8,7 @@ import { checkLimit } from "@/lib/auth/rate-limit";
 import { log } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { databaseResult, dataUnavailable } from "@/lib/supabase/result";
 import { readUpload } from "@/lib/reading/run";
 import { getUploadContext } from "@/lib/workspace/context";
 import { isReportType } from "./report-types";
@@ -52,14 +53,15 @@ const pathFor = (orgId: string, meta: UploadMeta, uploadId: string) => `${orgId}
 
 /** The org a property belongs to, read as the caller (row-level security hides properties they can't see). */
 async function propertyOrg(supabase: Awaited<ReturnType<typeof getUploadContext>>["supabase"], propertyId: string): Promise<string | null> {
-  const { data } = await supabase.from("properties").select("org_id").eq("id", propertyId).maybeSingle();
+  const { data } = await databaseResult(supabase.from("properties").select("org_id").eq("id", propertyId).maybeSingle(), "upload.property");
   return (data?.org_id as string | undefined) ?? null;
 }
 
 function accessMessage(status: unknown): string | null {
   if (status === "ok") return null;
   if (status === "org_cap") return "Your organization has reached today's upload limit. Try again tomorrow.";
-  return NO_ACCESS;
+  if (status === "no_access") return NO_ACCESS;
+  return dataUnavailable("upload.access_response");
 }
 
 export async function startUpload(meta: UploadMeta, size: number): Promise<StartResult> {
@@ -75,7 +77,7 @@ export async function startUpload(meta: UploadMeta, size: number): Promise<Start
   if (limit === "limited") return { ok: false, message: "You've uploaded a lot in the last hour. Try again later." };
   if (limit === "unavailable") return { ok: false, message: TRY_AGAIN };
 
-  const { data: status } = await supabase.rpc("can_upload", { target_property: meta.propertyId });
+  const { data: status } = await databaseResult(supabase.rpc("can_upload", { target_property: meta.propertyId }), "upload.access");
   const denied = accessMessage(status);
   if (denied) return { ok: false, message: denied };
 
@@ -102,12 +104,15 @@ export async function finalizeUpload(meta: UploadMeta, uploadId: string): Promis
   const path = pathFor(orgId, meta, uploadId);
 
   try {
-    const { data: status } = await supabase.rpc("can_upload", { target_property: meta.propertyId });
+    const { data: status } = await databaseResult(supabase.rpc("can_upload", { target_property: meta.propertyId }), "upload.access");
     const denied = accessMessage(status);
     if (denied) return { ok: false, message: denied };
 
     const { data: blob, error: readError } = await admin.storage.from("incoming").download(path);
-    if (readError || !blob) return { ok: false, message: "We didn't receive that file. Try again." };
+    if (readError || !blob) {
+      log.error("upload.download_failed");
+      return { ok: false, message: "We couldn't retrieve that file. Try again shortly." };
+    }
     const original = new Uint8Array(await blob.arrayBuffer());
 
     const verdict = checkFile(meta.fileName, original);
@@ -131,8 +136,14 @@ export async function finalizeUpload(meta: UploadMeta, uploadId: string): Promis
       sha256,
     });
     if (recordError || typeof version !== "number") {
-      await admin.storage.from("reports").remove([path]);
-      return { ok: false, message: NO_ACCESS };
+      log.error("upload.record_failed");
+      // A transport failure can occur after commit. Do not delete a possibly committed report.
+      // Definite database rejections can safely remove the unrecorded object.
+      if (recordError && /^(23|42)/.test(recordError.code)) {
+        const cleanup = await admin.storage.from("reports").remove([path]).catch(() => ({ error: true }));
+        if (cleanup.error) log.error("upload.rollback_failed");
+      }
+      return { ok: false, message: recordError?.code === "42501" && recordError.message === "not_allowed" ? NO_ACCESS : "We couldn't confirm whether this upload was saved. Refresh your reports before trying again." };
     }
     revalidatePath("/upload");
     revalidatePath("/app", "layout");
@@ -140,7 +151,8 @@ export async function finalizeUpload(meta: UploadMeta, uploadId: string): Promis
     after(() => readUpload(uploadId));
     return { ok: true, version };
   } finally {
-    await admin.storage.from("incoming").remove([path]);
+    const cleanup = await admin.storage.from("incoming").remove([path]).catch(() => ({ error: true }));
+    if (cleanup.error) log.error("upload.cleanup_failed"); // The committed upload remains usable; do not mask its result.
   }
 }
 
@@ -154,9 +166,12 @@ export async function downloadUrl(uploadId: string): Promise<{ ok: true; url: st
   if (viewer.kind !== "user") throw new AccessDenied();
   if (!UUID.test(uploadId)) return { ok: false, message: "That file isn't available." };
   const supabase = await createClient();
-  const { data: upload } = await supabase.from("uploads").select("storage_path, file_name").eq("id", uploadId).maybeSingle();
+  const { data: upload } = await databaseResult(supabase.from("uploads").select("storage_path, file_name").eq("id", uploadId).maybeSingle(), "download.upload");
   if (!upload) return { ok: false, message: "That file isn't available." };
   const { data, error } = await supabase.storage.from("reports").createSignedUrl(upload.storage_path as string, 60, { download: upload.file_name as string });
-  if (error || !data) return { ok: false, message: "That file isn't available." };
+  if (error || !data) {
+    log.error("download.sign_failed");
+    return { ok: false, message: "We couldn't prepare the download. Try again shortly." };
+  }
   return { ok: true, url: data.signedUrl };
 }

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { log } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { databaseResult, dataUnavailable } from "@/lib/supabase/result";
 import { getWorkspace } from "./context";
 
 /**
@@ -18,11 +19,12 @@ export async function deleteMyAccount(confirmation: string): Promise<{ ok: false
   const admin = createAdminClient();
   if (!admin) return { ok: false, message: "That didn't work. Try again shortly." };
 
-  const { data: owners } = await admin.from("org_members").select("user_id").eq("org_id", ws.orgId).eq("role", "owner");
+  const { data: owners } = await databaseResult(admin.from("org_members").select("user_id", { count: "exact" }).eq("org_id", ws.orgId).eq("role", "owner"), "account.owners");
+  if (ws.role === "owner" && !owners?.some((o) => o.user_id === ws.userId)) dataUnavailable("account.owner_missing");
   const lastOwner = ws.role === "owner" && (owners ?? []).every((o) => o.user_id === ws.userId);
 
   if (lastOwner) {
-    const { data: files } = await admin.from("uploads").select("storage_path").eq("org_id", ws.orgId);
+    const { data: files } = await databaseResult(admin.from("uploads").select("storage_path", { count: "exact" }).eq("org_id", ws.orgId), "account.files");
     const paths = (files ?? []).map((f) => f.storage_path as string);
     for (let i = 0; i < paths.length; i += 100) {
       const { error } = await admin.storage.from("reports").remove(paths.slice(i, i + 100));
@@ -31,7 +33,7 @@ export async function deleteMyAccount(confirmation: string): Promise<{ ok: false
         return { ok: false, message: "That didn't work. Try again shortly." };
       }
     }
-    const { error } = await admin.from("orgs").delete().eq("id", ws.orgId);
+    const { error } = await admin.from("orgs").delete().eq("id", ws.orgId).select("id").single();
     if (error) {
       log.error("account.delete_org_failed");
       return { ok: false, message: "That didn't work. Try again shortly." };
@@ -46,6 +48,7 @@ export async function deleteMyAccount(confirmation: string): Promise<{ ok: false
   log.info("account.deleted", { org_deleted: lastOwner, files: lastOwner });
 
   // The session belongs to a user that no longer exists: sign it out on the way out.
-  await (await createClient()).auth.signOut().catch(() => undefined);
+  const signedOut = await (await createClient()).auth.signOut().catch(() => ({ error: true }));
+  if (signedOut.error) log.error("account.sign_out_failed"); // Deletion already succeeded; do not invite a destructive retry.
   redirect("/");
 }

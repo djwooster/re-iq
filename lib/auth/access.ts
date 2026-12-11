@@ -3,7 +3,7 @@ import * as Sentry from "@sentry/nextjs";
 import { cache } from "react";
 import { AUTH_ENABLED } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
-import { fetchMemberships, resolveAccess, viaOAuth, type Access } from "./access-rules";
+import { fetchMemberships, resolveAccess, verifiedClaims, viaOAuth, type Access } from "./access-rules";
 
 /** Who is asking. */
 export type Viewer = { kind: "anonymous" } | { kind: "user"; userId: string; access: Access };
@@ -12,14 +12,14 @@ export type Viewer = { kind: "anonymous" } | { kind: "user"; userId: string; acc
 export const getViewer = cache(async (): Promise<Viewer> => {
   if (!AUTH_ENABLED) return { kind: "anonymous" };
   const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const userId = data?.claims.sub;
+  const claims = await verifiedClaims(supabase);
+  const userId = claims?.sub;
   if (!userId) return { kind: "anonymous" };
   const memberships = await fetchMemberships(supabase, userId);
   // Errors in this request carry the user ID, and the org ID when there's exactly one. Never names or emails.
   Sentry.setUser({ id: userId });
   Sentry.setTag("org_id", memberships.length === 1 ? memberships[0].orgId : undefined);
-  return { kind: "user", userId, access: resolveAccess(memberships.map((m) => m.role), viaOAuth(data.claims)) };
+  return { kind: "user", userId, access: resolveAccess(memberships.map((m) => m.role), viaOAuth(claims)) };
 });
 
 export class AccessDenied extends Error {

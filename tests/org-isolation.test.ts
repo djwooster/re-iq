@@ -36,6 +36,15 @@ describe.skipIf(!HAS_TEST_DB)("org isolation (RLS)", () => {
     expect((await asA.from("org_members").select("user_id").eq("org_id", orgB)).data).toEqual([]);
   });
 
+  it("distinguishes an empty lookup from a zero-row targeted mutation", async () => {
+    const lookup = await asA.from("properties").select("id").eq("id", "00000000-0000-4000-8000-000000000000").maybeSingle();
+    expect(lookup.error).toBeNull();
+    expect(lookup.data).toBeNull();
+    const update = await asA.from("properties").update({ name: "Missing" }).eq("id", "00000000-0000-4000-8000-000000000000").select("id").single();
+    expect(update.error?.code).toBe("PGRST116");
+    expect(update.data).toBeNull();
+  });
+
   it("can't insert itself into Org B", async () => {
     const { error } = await asA.from("org_members").insert({ org_id: orgB, user_id: a.id, role: "owner" });
     expect(error).not.toBeNull();

@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AccessDenied, getViewer } from "./access";
 import { INVITE_COOKIE } from "./access-rules";
 import { checkLimit } from "./rate-limit";
+import { dataUnavailable } from "@/lib/supabase/result";
 
 /**
  * Accepting invitations. Owners create, revoke and manage invites from /app/workspace/managers
@@ -23,10 +24,13 @@ export type AcceptResult = { ok: true; orgId: string } | { ok: false };
 export async function acceptInvite(token: string): Promise<AcceptResult> {
   const viewer = await getViewer();
   if (viewer.kind !== "user") throw new AccessDenied();
-  if ((await checkLimit("acceptInvite", viewer.userId)) !== "ok" || !/^[0-9a-f]{64}$/.test(token)) return { ok: false };
+  const limit = await checkLimit("acceptInvite", viewer.userId);
+  if (limit === "unavailable") dataUnavailable("invite.rate_limit");
+  if (limit !== "ok" || !/^[0-9a-f]{64}$/.test(token)) return { ok: false };
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("accept_org_invite", { raw_token: token });
-  if (error || typeof data !== "string") return { ok: false };
+  if (error?.code === "42501" && error.message === "invite_invalid") return { ok: false };
+  if (error || typeof data !== "string") dataUnavailable("invite.accept");
   return { ok: true, orgId: data };
 }
 

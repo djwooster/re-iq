@@ -1,4 +1,17 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { isAuthSessionMissingError, AuthInvalidJwtError, type SupabaseClient } from "@supabase/supabase-js";
+import { databaseResult, dataUnavailable } from "@/lib/supabase/result";
+
+/** Only invalid/missing credentials mean signed out; service failures must stop routing. */
+export async function verifiedClaims(supabase: SupabaseClient) {
+  const result = await supabase.auth.getClaims().catch(() => dataUnavailable("auth.claims"));
+  const { error } = result;
+  if (error) {
+    if (isAuthSessionMissingError(error) || error instanceof AuthInvalidJwtError ||
+      ["bad_jwt", "session_not_found", "session_expired", "refresh_token_not_found", "refresh_token_already_used", "user_not_found"].includes(error.code ?? "")) return null;
+    dataUnavailable("auth.claims");
+  }
+  return result.data?.claims ?? null;
+}
 
 export type Role = "owner" | "member" | "uploader";
 
@@ -22,7 +35,7 @@ export function resolveAccess(roles: Role[], oauth: boolean): Access {
 
 /** The signed-in user's memberships. RLS returns only their own rows. */
 export async function fetchMemberships(supabase: SupabaseClient, userId: string): Promise<{ orgId: string; role: Role }[]> {
-  const { data } = await supabase.from("org_members").select("org_id, role").eq("user_id", userId);
+  const { data } = await databaseResult(supabase.from("org_members").select("org_id, role").eq("user_id", userId), "fetchMemberships");
   return (data ?? []).map((r) => ({ orgId: r.org_id as string, role: r.role as Role }));
 }
 

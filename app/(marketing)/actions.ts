@@ -21,7 +21,7 @@ export async function joinWaitlist(_prev: WaitlistState, formData: FormData): Pr
   try {
     await saveWaitlistEntry({ email, source, submitted_at: new Date().toISOString() });
   } catch {
-    // The error can include Supabase's response body (the email), so only the event is logged.
+    // Never log the signup payload or a transport error's details.
     log.error("waitlist.save_failed");
     return { status: "error", message: "We couldn't save that just now. Please try again in a minute." };
   }

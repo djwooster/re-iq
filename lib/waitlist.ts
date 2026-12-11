@@ -26,8 +26,9 @@ export async function saveWaitlistEntry(entry: WaitlistEntry): Promise<void> {
       body: JSON.stringify(entry),
       cache: "no-store",
     });
-    if (!res.ok) throw new Error(`Supabase responded ${res.status}: ${await res.text()}`);
+    if (!res.ok) dataUnavailable("waitlist.save");
     return;
   }
-  throw new Error("SUPABASE_URL and SUPABASE_SECRET_KEY are not set");
+  dataUnavailable("waitlist.not_configured");
 }
+import { dataUnavailable } from "@/lib/supabase/result";

@@ -11,6 +11,14 @@ using an API.
 
 - `/app` is the canonical product. Retired UX exploration code is preserved in Git history only.
 - Data access lives in `lib/workspace`; pages load with `requestWorkspace()`. No logic in pages.
+- Database reads use `databaseResult` from `lib/supabase/result.ts`: failures must throw, never
+  become empty data or permission decisions. Check each parallel operation. Expected validation
+  and access failures keep explicit results; unexpected mutation failures must be logged and
+  returned as a safe failure or thrown to the error boundary. Verify targeted writes affected a row.
+- Never log provider error messages, SQL, payloads, file contents, credentials, or financial values.
+  Log static operation names. Financial inputs must fail visibly if incomplete; never substitute zero.
+- Start Fresh remains intentional testing functionality for the next 3–5 weeks from December 10,
+  2026. Do not retire it without DJ's approval.
 
 ## UI
 - Colors are tokens in `app/globals.css`; never hard-code colors. Neutral UI; green/red/amber only

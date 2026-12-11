@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { HOME, INVITE_COOKIE, fetchRoles, resolveAccess, viaOAuth } from "@/lib/auth/access-rules";
 import { updateSession } from "@/lib/supabase/proxy";
+import { log } from "@/lib/logger";
 
 /**
  * Auth gate. Signed-in owners and members get /app; uploaders get /upload, and only with an
@@ -21,7 +22,13 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
-  const { response, claims, supabase } = await updateSession(request);
+  let session;
+  try {
+    session = await updateSession(request);
+  } catch {
+    return unavailable();
+  }
+  const { response, claims, supabase } = session;
   const userId = claims?.sub ?? null;
 
   if (!userId || !supabase) {
@@ -35,12 +42,29 @@ export async function proxy(request: NextRequest) {
   }
 
   if (isDashboard(pathname) || pathname === "/upload" || pathname === "/login" || pathname === "/signup") {
-    const access = resolveAccess(await fetchRoles(supabase, userId), viaOAuth(claims));
+    let roles;
+    try {
+      roles = await fetchRoles(supabase, userId);
+    } catch {
+      return unavailable(response);
+    }
+    const access = resolveAccess(roles, viaOAuth(claims));
     const home = HOME[access];
     if (isDashboard(pathname) && access !== "dashboard") return redirectKeepingCookies(new URL(home, request.url), response);
     if (pathname === "/upload" && access === "dashboard") return redirectKeepingCookies(new URL(home, request.url), response);
     if (pathname === "/login" || pathname === "/signup") return redirectKeepingCookies(new URL(home, request.url), response);
   }
+  return response;
+}
+
+/** Proxy failures cannot reach React's error boundary. Never turn an outage into a login redirect. */
+function unavailable(from?: NextResponse) {
+  log.error("auth.proxy_unavailable");
+  const response = new NextResponse("We couldn't verify your access right now. Please try again shortly.", {
+    status: 503,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "30" },
+  });
+  from?.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
   return response;
 }
 
