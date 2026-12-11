@@ -156,7 +156,8 @@ export async function updatePassword(_prev: AuthState, fd: FormData): Promise<Au
   redirect(HOME.dashboard);
 }
 
+/** Signs out this browser only; Supabase's default would end the person's sessions everywhere, localhost and prod included. */
 export async function signOut(): Promise<void> {
-  if (AUTH_ENABLED) await (await createClient()).auth.signOut();
+  if (AUTH_ENABLED) await (await createClient()).auth.signOut({ scope: "local" });
   redirect("/login");
 }

@@ -1,5 +1,6 @@
 import "server-only";
 import * as Sentry from "@sentry/nextjs";
+import { cache } from "react";
 import { AUTH_ENABLED } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import { fetchMemberships, resolveAccess, viaOAuth, type Access } from "./access-rules";
@@ -7,7 +8,8 @@ import { fetchMemberships, resolveAccess, viaOAuth, type Access } from "./access
 /** Who is asking. */
 export type Viewer = { kind: "anonymous" } | { kind: "user"; userId: string; access: Access };
 
-export async function getViewer(): Promise<Viewer> {
+/** Once per request (React `cache`): pages, layouts and actions all ask, and the answer can't change mid-request. */
+export const getViewer = cache(async (): Promise<Viewer> => {
   if (!AUTH_ENABLED) return { kind: "anonymous" };
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
@@ -18,7 +20,7 @@ export async function getViewer(): Promise<Viewer> {
   Sentry.setUser({ id: userId });
   Sentry.setTag("org_id", memberships.length === 1 ? memberships[0].orgId : undefined);
   return { kind: "user", userId, access: resolveAccess(memberships.map((m) => m.role), viaOAuth(data.claims)) };
-}
+});
 
 export class AccessDenied extends Error {
   constructor() {

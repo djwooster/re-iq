@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cache } from "react";
 import { AccessDenied, getViewer } from "@/lib/auth/access";
 import { createClient } from "@/lib/supabase/server";
 
@@ -19,8 +20,8 @@ export interface Workspace {
   setupCompletedAt: string | null;
 }
 
-/** An owner or member, in their own org (owner first if they belong to several). */
-export async function getWorkspace(): Promise<Workspace> {
+/** An owner or member, in their own org (owner first if they belong to several). Once per request, like getViewer. */
+export const getWorkspace = cache(async (): Promise<Workspace> => {
   const viewer = await getViewer();
   if (viewer.kind !== "user" || viewer.access !== "dashboard") throw new AccessDenied();
   const supabase = await createClient();
@@ -29,7 +30,7 @@ export async function getWorkspace(): Promise<Workspace> {
   const row = rows.find((r) => r.role === "owner") ?? rows[0];
   if (!row) throw new AccessDenied();
   return { supabase, userId: viewer.userId, orgId: row.org_id, orgName: row.orgs?.name ?? "", role: row.role, setupCompletedAt: row.orgs?.setup_completed_at ?? null };
-}
+});
 
 export interface UploaderContext {
   supabase: SupabaseClient;
