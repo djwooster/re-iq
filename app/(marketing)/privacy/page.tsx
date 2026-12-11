@@ -52,8 +52,8 @@ export default function PrivacyPage() {
 
       <Section title="Cookies">
         <p>
-          We use only the cookies needed to sign you in and keep you signed in, and one that lets visitors try our demo. We don&apos;t use advertising cookies, and we don&apos;t
-          track you across other websites. The demo keeps your changes in your own browser, not on our servers.
+          We use only the cookies needed to sign you in and keep you signed in. We don&apos;t use advertising cookies, and we don&apos;t
+          track you across other websites.
         </p>
       </Section>
 

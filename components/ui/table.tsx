@@ -1,7 +1,6 @@
 "use client";
 
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { useMemo, useState } from "react";
 import { cn } from "@/lib/cn";
 
 export function Table({ className, children }: { className?: string; children: React.ReactNode }) {
@@ -96,23 +95,4 @@ export function Td({ children, align = "left", className, mono }: { children?: R
 export interface SortState {
   key: string;
   dir: "asc" | "desc";
-}
-
-/** Client-side sorting with stable defaults; numbers sort descending first. */
-export function useSort<T>(rows: T[], accessors: Record<string, (row: T) => number | string>, initial: SortState) {
-  const [sort, setSort] = useState<SortState>(initial);
-  const sorted = useMemo(() => {
-    const get = accessors[sort.key];
-    if (!get) return rows;
-    return [...rows].sort((a, b) => {
-      const av = get(a);
-      const bv = get(b);
-      const cmp = typeof av === "number" && typeof bv === "number" ? av - bv : String(av).localeCompare(String(bv));
-      return sort.dir === "asc" ? cmp : -cmp;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, sort]);
-  const onSort = (key: string) =>
-    setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: typeof accessors[key]?.(rows[0]) === "string" ? "asc" : "desc" }));
-  return { sorted, sort, onSort };
 }

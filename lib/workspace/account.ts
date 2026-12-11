@@ -13,7 +13,7 @@ export interface Account {
   team: { userId: string; name: string | null; email: string; role: "owner" | "member" }[];
 }
 
-/** Null for demo and signed-out visitors. */
+/** Null for signed-out visitors. */
 export async function getAccount(): Promise<Account | null> {
   let ws;
   try {

@@ -38,7 +38,7 @@ what needs attention. In priority order. Money (billing, pricing) waits until th
 2. **Legal:** Privacy Policy and Terms still show the draft banner and "For counsel" notes until
    counsel signs off (`LEGAL_DRAFT` in `lib/legal.ts`). Contact is contact@pivotstudio.app; no
    mailing address yet.
-3. **Remove Start fresh:** the `StartFresh` card in `components/app/settings.tsx` and
+3. **Remove Start fresh** when DJ says: the `StartFresh` card in `components/app/settings.tsx` and
    `lib/workspace/start-fresh.ts`.
 4. **"How RE-IQ reads reports" page, visual, on the website.** For DJ and to share with Brian. Step
    by step with a diagram: upload → private storage → names and bank numbers stripped → what is
@@ -49,8 +49,8 @@ what needs attention. In priority order. Money (billing, pricing) waits until th
 
 ## 4. Emails (after collecting user feedback)
 
-Nothing sends email today except Supabase's sign-up and password reset (`sendEmail` in
-`lib/email.ts` is unused). Ask users what they want first. Candidates: reports due (to property
+Nothing sends email today except Supabase's sign-up and password reset.
+Ask users what they want first. Candidates: reports due (to property
 managers), new reports in or something needs review (to owners), the monthly owner report.
 
 ## 5. Reliability
@@ -68,4 +68,3 @@ managers), new reports in or something needs review (to owners), the monthly own
 - Redesign the visual design of the Review page.
 - Review: a side panel for jumping between reports.
 - Billing and pricing (no Stripe yet).
-- `CLAUDE.md` still says `/prototype` is frozen; DJ said changes may affect it. Update or drop the line.

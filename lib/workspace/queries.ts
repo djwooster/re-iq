@@ -88,12 +88,6 @@ export async function getUploadsForPeriod(ws: Workspace, period: string): Promis
   return (data ?? []) as Upload[];
 }
 
-/** The org's latest uploads, any month. */
-export async function getRecentUploads(ws: Workspace, limit = 8): Promise<Upload[]> {
-  const { data } = await ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).order("created_at", { ascending: false }).limit(limit);
-  return (data ?? []) as Upload[];
-}
-
 /** The latest upload of each of these report types, per property (optionally one property). */
 export async function getLatestReports(ws: Workspace, types: string[], propertyId?: string): Promise<Upload[]> {
   let query = ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).in("report_type", types).order("created_at", { ascending: false });

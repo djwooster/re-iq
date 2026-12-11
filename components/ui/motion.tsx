@@ -17,33 +17,6 @@ export function FadeIn({ children, className, delay = 0 }: { children: React.Rea
   );
 }
 
-const list = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.05 } },
-};
-const item = {
-  hidden: { opacity: 0, y: 8 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: "easeOut" as const } },
-};
-
-export function Stagger({ children, className, as = "div" }: { children: React.ReactNode; className?: string; as?: "div" | "ul" }) {
-  const Comp = as === "ul" ? motion.ul : motion.div;
-  return (
-    <Comp className={className} variants={list} initial="hidden" animate="show">
-      {children}
-    </Comp>
-  );
-}
-
-export function StaggerItem({ children, className, as = "div" }: { children: React.ReactNode; className?: string; as?: "div" | "li" }) {
-  const Comp = as === "li" ? motion.li : motion.div;
-  return (
-    <Comp className={className} variants={item}>
-      {children}
-    </Comp>
-  );
-}
-
 /**
  * Animates between numeric values with Motion's animate(), writing straight
  * to the DOM so re-renders stay cheap.

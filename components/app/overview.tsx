@@ -11,7 +11,7 @@ import { Page } from "./page";
 import { Card, FilterMenu, Kpi, PropertyTd, Row, SpotEmpty, Table, Td, TextLink } from "./ui";
 
 /**
- * The Overview, as validated in the prototype (tested with users): period controls, six portfolio
+ * The Overview: period controls, six portfolio
  * KPIs, NOI by month and the properties table. Figures fill in from confirmed reports; until a
  * figure has a source, it shows a dash. NOI is for the latest month with confirmed figures (or the
  * window ending there), so a month still being closed doesn't empty the tile.

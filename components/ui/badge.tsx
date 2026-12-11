@@ -25,15 +25,3 @@ export function Badge({ tone = "neutral", dot, className, children }: { tone?: T
     </span>
   );
 }
-
-export function Dot({ tone = "neutral", className }: { tone?: Tone; className?: string }) {
-  const color = {
-    neutral: "bg-fg-3",
-    muted: "bg-fg/20",
-    favorable: "bg-favorable",
-    unfavorable: "bg-unfavorable",
-    warning: "bg-warning",
-    data: "bg-data",
-  }[tone];
-  return <span className={cn("inline-block size-1.5 shrink-0 rounded-full", color, className)} aria-hidden />;
-}

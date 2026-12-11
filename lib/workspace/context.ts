@@ -6,8 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 
 /**
  * The signed-in user's organization, for real-data screens. Every query runs as the user, so
- * row-level security applies on top of these checks. Demo sessions never get here (getViewer
- * decides a demo from cookies, before any Supabase client exists).
+ * row-level security applies on top of these checks.
  */
 
 export interface Workspace {

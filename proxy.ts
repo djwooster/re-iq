@@ -4,7 +4,7 @@ import { updateSession } from "@/lib/supabase/proxy";
 
 /**
  * Auth gate. Signed-in owners and members get /app; uploaders get /upload, and only with an
- * email-and-password session. /prototype is a standalone demo and isn't gated. The session is
+ * email-and-password session. The session is
  * refreshed here on every request. Server Actions and Route Handlers check access themselves too.
  */
 export async function proxy(request: NextRequest) {

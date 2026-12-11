@@ -32,7 +32,3 @@ export function CardHeader({
     </div>
   );
 }
-
-export function CardFooter({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("border-t border-border px-4 py-2.5 text-[11px] text-fg-3", className)}>{children}</div>;
-}

@@ -9,8 +9,7 @@ Next.js 16 App Router (Cache Components), React 19, Tailwind v4, Motion, Rechart
 Vercel. Next.js 16 differs from your training data: read `node_modules/next/dist/docs/` before
 using an API.
 
-- `/app` is the product. `/prototype` is frozen for feedback sessions: don't change it, and `/app`
-  never imports from `components/prototype`.
+- `/app` is the canonical product. Retired UX exploration code is preserved in Git history only.
 - Data access lives in `lib/workspace`; pages load with `requestWorkspace()`. No logic in pages.
 
 ## UI

@@ -1,6 +1,5 @@
 /**
- * The KPIs owners track and the owner chart of accounts. The frozen `/prototype` re-exports these
- * from its seed.
+ * The KPIs owners track and the owner chart of accounts.
  */
 
 export const CHART_OF_ACCOUNTS = [
