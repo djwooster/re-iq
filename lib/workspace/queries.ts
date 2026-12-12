@@ -132,6 +132,8 @@ export interface ReportRead {
   upload_id: string;
   property_id: string;
   status: "reading" | "read" | "failed" | "confirmed";
+  attempt_id: string | null;
+  attempt_count: number;
   report_type: string | null;
   period: string | null;
   result: import("@/lib/reading/read").Reading | null;
@@ -142,7 +144,7 @@ export interface ReportRead {
 
 /** What was read from the org's uploads, newest upload first. */
 export async function getReportReads(ws: Workspace): Promise<ReportRead[]> {
-  const { data } = await databaseResult(ws.supabase.from("report_reads").select("id, upload_id, property_id, status, report_type, period, result, overrides, error, uploads(file_name, created_at)").eq("org_id", ws.orgId).order("created_at", { ascending: false }), "getReportReads");
+  const { data } = await databaseResult(ws.supabase.from("report_reads").select("id, upload_id, property_id, status, attempt_id, attempt_count, report_type, period, result, overrides, error, uploads(file_name, created_at)").eq("org_id", ws.orgId).order("created_at", { ascending: false }), "getReportReads");
   return (data ?? []) as unknown as ReportRead[];
 }
 
@@ -158,18 +160,18 @@ export async function getUnreadUploads(ws: Workspace): Promise<Pick<Upload, "id"
 
 export interface ReportRow extends Upload {
   uploaderName: string | null;
-  read: Pick<ReportRead, "id" | "status" | "report_type" | "period"> | null;
+  read: Pick<ReportRead, "id" | "status" | "attempt_id" | "report_type" | "period"> | null;
 }
 
 /** Every upload in the org, newest first, with who sent it and how far reading got. */
 export async function getReports(ws: Workspace, limit = 500): Promise<ReportRow[]> {
   const [uploads, reads, people] = await Promise.all([
     databaseResult(ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).order("created_at", { ascending: false }).limit(limit), "getReports.uploads"),
-    databaseResult(ws.supabase.from("report_reads").select("id, upload_id, status, report_type, period").eq("org_id", ws.orgId), "getReports.reads"),
+    databaseResult(ws.supabase.from("report_reads").select("id, upload_id, status, attempt_id, report_type, period").eq("org_id", ws.orgId), "getReports.reads"),
     databaseResult(ws.supabase.rpc("org_people", { target_org: ws.orgId }), "getReports.people"),
   ]);
   const names = new Map(((people.data ?? []) as Person[]).map((p) => [p.user_id, p.full_name || p.email]));
-  const byUpload = new Map(((reads.data ?? []) as (Pick<ReportRead, "id" | "status" | "report_type" | "period"> & { upload_id: string })[]).map((r) => [r.upload_id, r]));
+  const byUpload = new Map(((reads.data ?? []) as (Pick<ReportRead, "id" | "status" | "attempt_id" | "report_type" | "period"> & { upload_id: string })[]).map((r) => [r.upload_id, r]));
   return ((uploads.data ?? []) as Upload[]).map((u) => ({ ...u, uploaderName: (u.uploaded_by && names.get(u.uploaded_by)) || null, read: byUpload.get(u.id) ?? null }));
 }
 
@@ -177,7 +179,7 @@ export async function getReports(ws: Workspace, limit = 500): Promise<ReportRow[
 export async function getReport(ws: Workspace, uploadId: string): Promise<{ upload: Upload; read: ReportRead | null } | null> {
   const [upload, read] = await Promise.all([
     databaseResult(ws.supabase.from("uploads").select(UPLOAD_COLUMNS).eq("org_id", ws.orgId).eq("id", uploadId).maybeSingle(), "getReport.upload"),
-    databaseResult(ws.supabase.from("report_reads").select("id, upload_id, property_id, status, report_type, period, result, overrides, error, uploads(file_name, created_at)").eq("org_id", ws.orgId).eq("upload_id", uploadId).maybeSingle(), "getReport.read"),
+    databaseResult(ws.supabase.from("report_reads").select("id, upload_id, property_id, status, attempt_id, attempt_count, report_type, period, result, overrides, error, uploads(file_name, created_at)").eq("org_id", ws.orgId).eq("upload_id", uploadId).maybeSingle(), "getReport.read"),
   ]);
   if (!upload.data) return null;
   return { upload: upload.data as Upload, read: (read.data as unknown as ReportRead | null) ?? null };

@@ -63,7 +63,7 @@ export function Reports({ tab, rows, statuses, reads, properties, period, canDel
           {shown.map((r) => (
             <div key={r.id} className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-fg">{properties.find((p) => p.id === r.property_id)?.name}</span>
-              <ReadCard read={r} />
+              <ReadCard key={`${r.id}:${r.attempt_id}`} read={r} />
             </div>
           ))}
         </div>
@@ -187,7 +187,7 @@ function BulkBar({ rows, statuses, canDelete, onClear }: { rows: ReportRow[]; st
 
   const reread = () =>
     start(async () => {
-      const results = await Promise.all(rereadable.map((r) => rereadReport(r.id)));
+      const results = await Promise.all(rereadable.map((r) => rereadReport(r.id, r.read?.attempt_id ?? null)));
       const failed = results.filter((res) => !res.ok).length;
       toast(failed ? `${reports(failed)} couldn't be read again` : `Reading ${reports(rereadable.length)} again`);
       router.refresh();
@@ -263,7 +263,7 @@ function ReportMenu({ row, status, canDelete }: { row: ReportRow; status: ReadSt
       icon: RotateCw,
       onSelect: () =>
         start(async () => {
-          const res = await rereadReport(row.id);
+          const res = await rereadReport(row.id, row.read?.attempt_id ?? null);
           if (!res.ok) toast(res.message);
           router.refresh();
         }),

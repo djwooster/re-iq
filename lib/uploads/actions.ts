@@ -9,7 +9,7 @@ import { log } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { databaseResult, dataUnavailable } from "@/lib/supabase/result";
-import { readUpload } from "@/lib/reading/run";
+import { readPending } from "@/lib/reading/run";
 import { getUploadContext } from "@/lib/workspace/context";
 import { isReportType } from "./report-types";
 import { stripMetadata } from "./strip-metadata";
@@ -148,7 +148,7 @@ export async function finalizeUpload(meta: UploadMeta, uploadId: string): Promis
     revalidatePath("/upload");
     revalidatePath("/app", "layout");
     // Read it once the response is sent; the draft shows in Review when it's done.
-    after(() => readUpload(uploadId));
+    after(() => readPending([uploadId]));
     return { ok: true, version };
   } finally {
     const cleanup = await admin.storage.from("incoming").remove([path]).catch(() => ({ error: true }));

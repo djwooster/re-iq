@@ -18,55 +18,99 @@ const READABLE_FILES = /\.(xlsx|xls|csv)$/i;
 
 export const isReadable = (u: { report_type: string; file_name: string }) => READABLE_TYPES.has(u.report_type) && READABLE_FILES.test(u.file_name);
 
-export async function readUpload(uploadId: string): Promise<void> {
+export type ReadRequest = { mode: "retry" | "reread"; expectedAttempt: string | null };
+
+/** Initial requests never retry failures. Manual requests carry the version the user saw. */
+export async function readUpload(uploadId: string, request?: ReadRequest): Promise<boolean> {
   const admin = createAdminClient();
   if (!admin) dataUnavailable("reading.not_configured");
   const { data: upload } = await databaseResult(admin.from("uploads").select("id, org_id, property_id, report_type, file_name, storage_path").eq("id", uploadId).maybeSingle(), "reading.upload");
-  if (!upload || !isReadable(upload)) return;
+  if (!upload || !isReadable(upload)) return false;
+  const { data: claim } = await databaseResult(admin.rpc("claim_report_read", {
+    target_upload: uploadId, read_model: MODEL, request_mode: request?.mode ?? "initial",
+    expected_attempt: request?.expectedAttempt ?? null,
+  }).maybeSingle(), "reading.claim");
+  if (!claim) return false;
+  const { attempt_id: attempt, attempt_count: count } = claim as { attempt_id: string; attempt_count: number };
+  const started = Date.now();
+  log.info("reading.started", { upload: uploadId, attempt, count });
 
-  // Claim it: only a new upload, or one whose last read failed, is read again.
-  const { data: existing } = await databaseResult(admin.from("report_reads").select("status").eq("upload_id", uploadId).maybeSingle(), "reading.existing");
-  if (existing && existing.status !== "failed") return;
-  const claim = { upload_id: uploadId, org_id: upload.org_id, property_id: upload.property_id, status: "reading", model: MODEL, error: null };
-  const claimed = existing
-    ? await databaseResult(admin.from("report_reads").update(claim).eq("upload_id", uploadId).eq("status", "failed").select("id").maybeSingle(), "reading.claim")
-    : await admin.from("report_reads").insert(claim).select("id").maybeSingle();
-  if (claimed.error?.code === "23505") return; // Another reader claimed the unique upload first.
-  if (claimed.error) dataUnavailable("reading.claim");
-  if (!claimed.data) return; // Conditional update lost to another reader.
-
-  const fail = async (event: string, message: string) => {
-    log.error(event, { upload: uploadId });
-    await databaseResult(admin.from("report_reads").update({ status: "failed", error: message }).eq("upload_id", uploadId).eq("status", "reading").select("id").single(), "reading.save_failure");
+  // Retry only persistence, using exactly the same fenced payload. Never rerun AI on a save error.
+  const finish = async (result: unknown, category: string | null, message: string | null) => {
+    for (let n = 0; n < 2; n++) {
+      try {
+        const { data } = await databaseResult(admin.rpc("finish_report_read", {
+          target_upload: uploadId, target_attempt: attempt, read_result: result,
+          category, safe_error: message,
+        }), "reading.save_result");
+        if (data !== true) {
+          log.info("reading.superseded", { upload: uploadId, attempt, ms: Date.now() - started });
+          return false;
+        }
+        log.info(category ? "reading.failure_saved" : "reading.done", { upload: uploadId, attempt, category, ms: Date.now() - started });
+        return true;
+      } catch {
+        if (n === 1) {
+          log.error("reading.persistence_failed", { upload: uploadId, attempt, category: "persistence", ms: Date.now() - started });
+          dataUnavailable("reading.save_result");
+        }
+      }
+    }
+    return false;
   };
-  if (!process.env.ANTHROPIC_API_KEY) return fail("reading.not_configured", "Reading isn't set up yet.");
+  const fail = (category: string, message: string) => {
+    log.error("reading.failed", { upload: uploadId, attempt, category, ms: Date.now() - started });
+    return finish(null, category, message);
+  };
+  if (!process.env.ANTHROPIC_API_KEY) return fail("configuration", "Reading isn't set up yet.");
 
-  const { data: blob, error: downloadError } = await admin.storage.from("reports").download(upload.storage_path as string);
-  if (downloadError || !blob) return fail("reading.download_failed", "We couldn't open this file.");
-
+  let bytes: Uint8Array;
+  try {
+    const { data: blob, error } = await admin.storage.from("reports").download(upload.storage_path as string);
+    if (error) throw error;
+    if (!blob) throw new Error("storage");
+    bytes = new Uint8Array(await blob.arrayBuffer());
+  } catch (error) {
+    const missing = typeof error === "object" && error !== null && "status" in error && error.status === 404;
+    return fail(missing ? "source_missing" : "storage", missing
+      ? "The original file is missing. Upload a new copy."
+      : "We couldn't open this file. Try again shortly.");
+  }
   let reading;
   try {
-    reading = await readReport(new Anthropic(), upload.file_name as string, new Uint8Array(await blob.arrayBuffer()), upload.report_type as string);
-  } catch {
-    return fail("reading.failed", "We couldn't read this file. Try again, or check it's the report you meant to send.");
+    // SDK defaults retry timeouts and server errors. Disable those hidden, potentially paid retries.
+    reading = await readReport(new Anthropic({ timeout: 60_000, maxRetries: 0, logLevel: "off" }), upload.file_name as string, bytes, upload.report_type as string);
+  } catch (error) {
+    let category = "invalid_report";
+    if (error instanceof Anthropic.APIConnectionTimeoutError) category = "timeout";
+    else if (error instanceof Anthropic.APIConnectionError) category = "temporary";
+    else if (error instanceof Anthropic.APIError) {
+      const status = error.status ?? 0;
+      category = status === 429 ? "rate_limit" : status === 408 ? "timeout"
+        : status >= 500 || status === 409 ? "temporary"
+        : status === 401 || status === 403 ? "configuration" : "provider_rejected";
+    }
+    return fail(category, ["timeout", "temporary", "rate_limit"].includes(category)
+      ? "The reading service was unavailable. Try again shortly."
+      : "We couldn't interpret this report. Check the file before trying again.");
   }
-  const { layout, ...rest } = reading;
-  await databaseResult(admin
-    .from("report_reads")
-    .update({
-      status: "read",
-      report_type: layout.report_type,
-      period: layout.period && /^\d{4}-\d{2}$/.test(layout.period) ? `${layout.period}-01` : null,
-      result: { ...rest, layout },
-      read_at: new Date().toISOString(),
-    })
-    .eq("upload_id", uploadId).eq("status", "reading").select("id").single(), "reading.save_result");
-  log.info("reading.done", { upload: uploadId, ms: reading.ms, input_tokens: reading.usage.input_tokens, output_tokens: reading.usage.output_tokens });
+  return finish(reading, null, null);
 }
 
-/** Starts reading every readable upload of these that hasn't been read (or failed last time). */
+/** At most two candidates per request. Remaining unread files are picked up on a later visit. */
 export async function readPending(uploadIds: string[]): Promise<void> {
-  await Promise.all(uploadIds.map((id) => readUpload(id)));
+  await Promise.all([...new Set(uploadIds)].slice(0, 2).map(async (id) => {
+    try { await readUpload(id); }
+    catch { log.error("reading.background_failed", { upload: id }); }
+  }));
+}
+
+/** Opportunistic expiry does not call AI. The database remains authoritative about lease time. */
+export async function recoverStaleReads(orgId: string): Promise<void> {
+  const admin = createAdminClient();
+  if (!admin) dataUnavailable("reading.not_configured");
+  const { data } = await databaseResult(admin.rpc("recover_report_reads", { target_org: orgId }), "reading.recover");
+  if (data) log.error("reading.interrupted", { org: orgId, count: data, category: "interrupted" });
 }
 
 /**
@@ -99,7 +143,7 @@ export async function addMissingMonths(readIds: string[]): Promise<Map<string, R
         dataUnavailable("reading.months_parse");
       }
       if (!Object.keys(months).length) dataUnavailable("reading.months_empty");
-      await databaseResult(admin.from("report_reads").update({ result: { ...r.result, months } }).eq("id", r.id).select("id").single(), "reading.months_save");
+      await databaseResult(admin.from("report_reads").update({ result: { ...r.result, months } }).eq("id", r.id).eq("result", JSON.stringify(r.result)).select("id").single(), "reading.months_save");
       filled.set(r.id, months);
     }),
   );

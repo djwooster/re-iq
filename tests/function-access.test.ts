@@ -9,6 +9,10 @@ import { HAS_TEST_DB, cleanup, makeUser, orgsOf, signedIn, type TestUser } from 
  * entry point) are executable by the service role only.
  */
 const INTERNAL: [string, Record<string, unknown>][] = [
+  ["confirm_report_read", { read_id: "00000000-0000-0000-0000-000000000000", account_overrides: {} }],
+  ["claim_report_read", { target_upload: "00000000-0000-0000-0000-000000000000", read_model: "test" }],
+  ["finish_report_read", { target_upload: "00000000-0000-0000-0000-000000000000", target_attempt: "00000000-0000-0000-0000-000000000000" }],
+  ["recover_report_reads", { target_org: "00000000-0000-0000-0000-000000000000" }],
   ["is_org_member", { target_org: "00000000-0000-0000-0000-000000000000" }],
   ["is_org_owner", { target_org: "00000000-0000-0000-0000-000000000000" }],
   ["is_org_reader", { target_org: "00000000-0000-0000-0000-000000000000" }],
@@ -48,6 +52,7 @@ describe.skipIf(!HAS_TEST_DB)("internal functions are closed to clients", () => 
   it("anon can't call any client-callable function either", async () => {
     const zero = "00000000-0000-0000-0000-000000000000";
     const calls: [string, Record<string, unknown>][] = [
+      ["confirm_report_read", { read_id: zero, account_overrides: {}, expected_attempt: zero }],
       ["create_org_invite", { target_org: orgId, invite_email: "x@example.test" }],
       ["accept_org_invite", { raw_token: "0".repeat(64) }],
       ["revoke_org_invite", { invite_id: zero }],

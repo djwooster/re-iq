@@ -83,7 +83,7 @@ export function Review({ properties, reads, empty = "No reports to read yet. Exc
   const confirmClean = () =>
     startBulk(async () => {
       setError(null);
-      const results = await Promise.all(clean.map((r) => confirmReportRead(r.id, r.overrides ?? {})));
+      const results = await Promise.all(clean.map((r) => confirmReportRead(r.id, r.overrides ?? {}, r.attempt_id)));
       const failed = results.filter((r) => !r.ok).length;
       router.refresh();
       if (failed) return setError(`${failed} ${failed === 1 ? "report" : "reports"} didn't save. Try again.`);
@@ -125,7 +125,7 @@ export function Review({ properties, reads, empty = "No reports to read yet. Exc
           </h2>
           {own.map((r) => (
             <ReadCard
-              key={r.id}
+              key={`${r.id}:${r.attempt_id}`}
               read={r}
               skipped={skipped.includes(r.id)}
               open={openId === r.id}
@@ -198,7 +198,7 @@ export function ReadCard({ read, open = true, skipped, onToggle, onDone, onSkip 
   const confirm = () =>
     start(async () => {
       setError(null);
-      const res = await confirmReportRead(read.id, overrides);
+      const res = await confirmReportRead(read.id, overrides, read.attempt_id);
       if (!res.ok) return setError(res.message);
       router.refresh();
       onDone?.();
@@ -254,7 +254,8 @@ export function ReadCard({ read, open = true, skipped, onToggle, onDone, onSkip 
 
       {open && read.status === "failed" && (
         <div className="flex flex-col gap-3 border-t border-border px-4 py-3">
-          <Alert title="We couldn't read this report">{error ?? "It may be a format we don't read yet. Try again, or delete it and upload a different export."}</Alert>
+          <Alert title="We couldn't read this report">{error ?? read.error ?? "It may be a format we don't read yet. Try again, or delete it and upload a different export."}</Alert>
+          {read.attempt_count >= 3 && <p className="text-xs text-muted">The retry limit has been reached. Check the file or contact support.</p>}
           <div className="flex items-center justify-end gap-3">
             {onSkip && (
               <button type="button" onClick={onSkip} className="mr-auto text-xs font-medium text-brand transition-opacity hover:opacity-80">
@@ -266,11 +267,11 @@ export function ReadCard({ read, open = true, skipped, onToggle, onDone, onSkip 
             </Button>
             <Button
               variant="secondary"
-              disabled={pending}
+              disabled={pending || read.attempt_count >= 3}
               onClick={() =>
                 start(async () => {
                   setError(null);
-                  const res = await retryReportRead(read.upload_id);
+                  const res = await retryReportRead(read.upload_id, read.attempt_id);
                   if (!res.ok) setError(res.message);
                   router.refresh();
                 })

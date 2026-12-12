@@ -27,7 +27,7 @@ export function ReportDetail({ upload, read, propertyName, from }: { upload: Upl
           </div>
         ))}
       </dl>
-      {read ? <ReadCard read={read} /> : <Empty>RE-IQ doesn&apos;t read this kind of report yet. It&apos;s stored, and you can download it any time.</Empty>}
+      {read ? <ReadCard key={`${read.id}:${read.attempt_id}`} read={read} /> : <Empty>RE-IQ doesn&apos;t read this kind of report yet. It&apos;s stored, and you can download it any time.</Empty>}
     </>
   );
 }

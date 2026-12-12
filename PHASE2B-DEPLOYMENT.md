@@ -1,0 +1,42 @@
+# Phase 2B production deployment checklist — approval required
+
+**Not executed.** This repository deploys `main` to Vercel; production Supabase is separate from the tested local stack (`127.0.0.1:55321`, database `127.0.0.1:54322`). Do not use the application's default `.env.local` for local tests: it may point to production. No permanent maintenance code or additional service is required.
+
+## Approve these specifics before starting
+
+- [ ] Record the reviewed commit, Vercel project/team, production Supabase project, every deployment/preview/local process that has production database credentials, and the exact old deployment IDs to retire. Nothing should be inferred from a project name alone.
+- [ ] Record the actual maximum execution duration for **old** Vercel functions, including `after()`, and how active invocations/database transactions will be checked. This repo sets no `maxDuration`; the new 60-second API timeout and ten-minute lease are not old-invocation drain deadlines.
+- [ ] Choose and verify an existing platform access control that prevents all old requests during the window. [Vercel All Deployments protection](https://vercel.com/docs/deployment-protection) covers production and generated URLs but requires an eligible plan. Freeze access by team members and automation with bypass privileges too. [Project pause](https://vercel.com/docs/projects/managing-projects) covers production service; do not assume it also blocks preview URLs. If existing controls cannot establish the gate, stop and revise the plan rather than deploy concurrently.
+- [ ] Approve a short application outage, the three production migrations below, the code release, retirement of old production-capable deployments, and the smoke-test fixture/cleanup. Save the current deployment ID/source commit and normal access-control settings. Confirm the normal database recovery/backup point. Production account settings and duration have **not** been inspected or changed by this task.
+
+## Execute the approved window
+
+1. **Block old admissions and drain.** Gate all deployment URLs, stop local/preview processes using production credentials, pause automated traffic, and prevent new Git-triggered old builds. RE-IQ dispatches through `lib/uploads/actions.ts` after upload and `lib/reading/review.ts` on `/app/setup`, `/app/reports`, and `/app/reports/[id]`. Retry/reread/confirm/delete are server actions; blocking only GET pages or changing DNS is insufficient. Already-open clients must not reach old actions. Wait from the last possible admission through the verified old runtime limit; verify old requests, `after()` work, and associated database transactions have ended. Do not rely only on an absence of log messages. If a drain cannot be established, do not proceed.
+2. **Apply the reviewed schema while still gated.** Inspect pending migration versions first; do not blindly run a remote migration command with unrelated pending changes. Apply exactly, in order:
+   - `20261211120000_report_processing_recovery.sql`
+   - `20261211121000_confirm_read_attempt.sql`
+   - `20261211122000_retire_legacy_confirmation.sql`
+
+   All three may run in this single quiesced window before the new app is activated. This follows the repo's schema-before-code convention and avoids selectively skipping the retirement migration. It supersedes the earlier split/post-cutover proposal. Old confirmations intentionally stop working after the third migration; no old application traffic may resume.
+3. **Release the reviewed new code while gated.** Only now perform the separately approved push/deploy; `main` auto-deploys on Vercel. Verify the active deployment is the reviewed commit. Keep all entry points gated until schema and code checks pass.
+4. **Retire old production-capable execution paths before reopening.** Remove the specifically approved old Vercel deployments that can access production, including immutable/generated URLs; preserve their source commits in Git. Stop old local processes as well. Verify their URLs/actions no longer execute. Do not merely switch the production alias, or restore public access to an old deployment. Deleting a deployment is not a substitute for the earlier drain; queued/running work must already have ended. If an old deployment must be retained, require a verified deny-all execution gate for it, not only a shared password or a team-accessible preview link.
+5. **Verify schema and behavior.** In the production SQL editor, run this read-only check (all legacy values must be false; authenticated replacement must be true and other replacement values false):
+
+   ```sql
+   select role_name,
+     has_function_privilege(role_name, 'public.confirm_report_read(uuid,jsonb)', 'EXECUTE') as legacy,
+     has_function_privilege(role_name, 'public.confirm_report_read(uuid,jsonb,uuid)', 'EXECUTE') as replacement
+   from (values ('anon'), ('authenticated'), ('service_role')) as roles(role_name);
+   ```
+
+   Using only the approved synthetic fixture, verify token-aware confirmation/overrides; stale-token, one-/two-argument legacy, uploader, and foreign-tenant denials. Confirm a persisted result is required before `reading.done`. A production AI call is not required for this confirmation smoke test; use synthetic draft data through the approved administrative fixture procedure. Verify new function execution duration supports normal reading. Open Reports to expose expired reads; choose retries manually rather than resetting all failed reports.
+6. **Reopen only the new application.** Restore normal access settings without re-enabling old deployments. Require stale clients to refresh. Monitor `reading.started`, `reading.done`, `reading.interrupted`, `reading.persistence_failed`, and `reading.superseded`; verify report state in the database when acknowledgements are uncertain. Keep log checks free of report contents or credentials.
+
+## Rollback / stop conditions
+
+- If anything fails, keep service gated. Prefer a corrected release using the new RPCs. Retain all three migrations, the retired legacy grants, and report data; do not drop attempt columns or the legacy function body (the replacement still calls it internally).
+- A Vercel instant rollback to Phase 2A is **not safe**: its confirmations fail after revocation, and its service-role direct writes/deletes bypass attempt fencing. These behaviors were reproduced locally. Preserve old source for diagnosis, not for an unreviewed automatic rollback.
+- Do **not** restore authenticated execute on the legacy RPC to make old code work. A rollback-only local test proved that grant restores the bypass. Any downgrade to Phase 2A requires a separate approved plan and continued traffic isolation; it is not part of this deployment approval.
+- Revocation prevents future direct RPC calls but cannot cancel a legacy call already executing. Likewise, new processing RPCs cannot constrain an old service-role direct write. The admission gate, verified drain, and retirement of old URLs are mandatory even with the final migration.
+
+Local evidence: the final migration is applied; all three Phase 2B migrations replay successfully from a Phase 2A-compatible schema inside a rolled-back transaction with existing data. The full automated suite covers RPC access, tenant roles, claims/results, and rollback hazards. No production migration, push, deployment, access-control change, or deployment deletion has been performed.

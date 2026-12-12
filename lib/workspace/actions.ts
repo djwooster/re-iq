@@ -273,13 +273,13 @@ export async function saveThresholds(propertyId: string | null, targets: Record<
 }
 
 /** Confirms what was read from a report, with any accounts the reviewer changed ({ row: account }). */
-export async function confirmReportRead(id: string, overrides: Record<string, string>): Promise<Result> {
+export async function confirmReportRead(id: string, overrides: Record<string, string>, expectedAttempt: string | null): Promise<Result> {
   const ws = await getWorkspace();
-  if (!UUID.test(id)) return TRY_AGAIN;
+  if (!UUID.test(id) || (expectedAttempt !== null && !UUID.test(expectedAttempt))) return TRY_AGAIN;
   const accounts = new Set(["none", ...CHART_OF_ACCOUNTS]);
   const entries = Object.entries(overrides ?? {});
   if (entries.length > 500 || !entries.every(([row, account]) => /^\d{1,6}$/.test(row) && accounts.has(account))) return TRY_AGAIN;
-  const { error } = await ws.supabase.rpc("confirm_report_read", { read_id: id, account_overrides: Object.fromEntries(entries) });
+  const { error } = await ws.supabase.rpc("confirm_report_read", { read_id: id, account_overrides: Object.fromEntries(entries), expected_attempt: expectedAttempt });
   if (error) {
     log.error("workspace.confirmReportRead_failed");
     return TRY_AGAIN;
@@ -289,14 +289,18 @@ export async function confirmReportRead(id: string, overrides: Record<string, st
 }
 
 /** Reads a report again after a failed read. The upload must be one the user can see. */
-export async function retryReportRead(uploadId: string): Promise<Result> {
+export async function retryReportRead(uploadId: string, expectedAttempt: string | null): Promise<Result> {
+  return requestReportRead(uploadId, expectedAttempt, "retry");
+}
+
+async function requestReportRead(uploadId: string, expectedAttempt: string | null, mode: "retry" | "reread"): Promise<Result> {
   const ws = await getWorkspace();
-  if (!UUID.test(uploadId)) return TRY_AGAIN;
-  const { data } = await databaseResult(ws.supabase.from("report_reads").select("id").eq("upload_id", uploadId).eq("org_id", ws.orgId).eq("status", "failed").maybeSingle(), "retryReportRead.lookup");
-  if (!data) return TRY_AGAIN;
-  await readUpload(uploadId);
+  if (!UUID.test(uploadId) || (expectedAttempt !== null && !UUID.test(expectedAttempt))) return TRY_AGAIN;
+  const { data } = await databaseResult(ws.supabase.from("report_reads").select("id, status, attempt_id").eq("upload_id", uploadId).eq("org_id", ws.orgId).maybeSingle(), "rereadReport.lookup");
+  if (!data || data.attempt_id !== expectedAttempt || !["read", "failed"].includes(data.status)) return TRY_AGAIN;
+  const accepted = await readUpload(uploadId, { mode, expectedAttempt });
   refresh();
-  return { ok: true };
+  return accepted ? { ok: true } : { ok: false, message: "Reading wasn't started. Refresh to check its status. Wait 30 seconds between retries; failed reports cannot be retried after three attempts. Check the file or contact support." };
 }
 
 /** Deletes a report: its stored file, its record and what was read from it. Owners only. */
@@ -309,31 +313,19 @@ export async function deleteReport(uploadId: string): Promise<Result> {
   if (!upload) return TRY_AGAIN;
   const admin = createAdminClient();
   if (!admin) return TRY_AGAIN;
-  const { error: storageError } = await admin.storage.from("reports").remove([upload.storage_path as string]);
-  if (storageError) {
-    log.error("workspace.deleteReport_failed");
-    return TRY_AGAIN;
-  }
   const { error } = await admin.from("uploads").delete().eq("id", uploadId).eq("org_id", ws.orgId).select("id").single();
   if (error) {
     log.error("workspace.deleteReport_failed");
     return TRY_AGAIN;
   }
+  const cleanup = await admin.storage.from("reports").remove([upload.storage_path as string]).catch(() => ({ error: true }));
+  if (cleanup.error) log.error("workspace.deleteReport_storage_failed", { upload: uploadId });
   log.info("report.deleted", { upload: uploadId, org: ws.orgId, by: ws.userId });
   refresh();
   return { ok: true };
 }
 
 /** Reads a report again from scratch (after a fix to the reader, or a wrong read). */
-export async function rereadReport(uploadId: string): Promise<Result> {
-  const ws = await getWorkspace();
-  if (!UUID.test(uploadId)) return TRY_AGAIN;
-  const { data } = await databaseResult(ws.supabase.from("uploads").select("id").eq("id", uploadId).eq("org_id", ws.orgId).maybeSingle(), "rereadReport.lookup");
-  if (!data) return TRY_AGAIN;
-  const admin = createAdminClient();
-  if (!admin) return TRY_AGAIN;
-  await databaseResult(admin.from("report_reads").delete().eq("upload_id", uploadId).neq("status", "confirmed"), "rereadReport.clear");
-  await readUpload(uploadId);
-  refresh();
-  return { ok: true };
+export async function rereadReport(uploadId: string, expectedAttempt: string | null): Promise<Result> {
+  return requestReportRead(uploadId, expectedAttempt, "reread");
 }

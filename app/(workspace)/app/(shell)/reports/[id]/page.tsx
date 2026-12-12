@@ -4,7 +4,8 @@ import { Suspense } from "react";
 import { Page } from "@/components/app/page";
 import { ReportDetail } from "@/components/app/report-detail";
 import { DownloadButton } from "@/components/workspace/download-button";
-import { getReport, getReports, listProperties } from "@/lib/workspace/queries";
+import { getReports, listProperties } from "@/lib/workspace/queries";
+import { loadReportReview } from "@/lib/reading/review";
 import { requestWorkspace } from "@/lib/workspace/request";
 
 export const metadata: Metadata = { title: "Report" };
@@ -24,7 +25,7 @@ async function Report({ params }: Props) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const ws = await requestWorkspace();
-  const [report, properties, rows] = await Promise.all([getReport(ws, id), listProperties(ws), getReports(ws)]);
+  const [report, properties, rows] = await Promise.all([loadReportReview(ws, id), listProperties(ws), getReports(ws)]);
   if (!report) notFound();
   const property = properties.find((p) => p.id === report.upload.property_id);
   const row = rows.find((r) => r.id === id);
