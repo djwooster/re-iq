@@ -2,13 +2,15 @@
 
 Date: December 11, 2026. Baseline: `6378aec` (completed Phase 2A; clean working tree). Reviewed `PHASE1-CLEANUP.md`, `PHASE2A-RELIABILITY.md`, repository instructions, current history, and the implementation before editing. No earlier Phase 2B work was present.
 
+> **Status: deployed and verified in production, December 11, 2026 (UTC December 12).** Migrations applied, grants verified, `4f62c6e` released, production confirmation verified. Two follow-ups deferred to before the first customer. See the [deployment record](PHASE2B-DEPLOYMENT.md#deployment-record--december-11-2026-utc-december-12) and Section 12 below. Statements elsewhere in this report about nothing being deployed describe the state at implementation handoff.
+
 ## 1. Executive summary
 
 Report processing now has database-enforced attempt ownership, expiring leases, bounded resource admission, and explicit manual recovery. An interrupted read becomes a visible failure on a subsequent review/report request. Merely visiting a page never retries a failed report or repeats an already claimed AI interpretation. Results must be persisted for the current, unexpired attempt before completion is logged. The final migration revokes direct access to the legacy confirmation RPC, closing the verified attempt-identity bypass while preserving its internal use by the replacement. Draining old workers remains a mandatory deployment gate because service-role direct writes are not fenced by the new RPCs.
 
 The existing `report_reads` table and four statuses are sufficient. Added six metadata columns and four small database entry points (three processing functions and an attempt-aware confirmation overload); no queue, scheduler, dependency, separate worker, or service. Phase 2A's checked database results, safe errors, verified mutations, and conditional claiming are extended. Claiming moves into a transaction because admission limits, attempt counts, and row ownership must agree across invocations.
 
-All three migrations were applied only to local Supabase. Nothing was pushed, deployed, or applied to production. Start Fresh and the report interpretation, extraction, redaction, financial-calculation, and dependency files remain unchanged. This implementation does **not** promise exactly-once AI execution or unattended recovery.
+At implementation handoff, all three migrations were applied only to local Supabase and nothing was pushed or deployed; production deployment followed later (Section 12). Start Fresh and the report interpretation, extraction, redaction, financial-calculation, and dependency files remain unchanged. This implementation does **not** promise exactly-once AI execution or unattended recovery.
 
 ## 2. Existing lifecycle and confirmed weaknesses
 
@@ -106,7 +108,7 @@ These are the essential changes. A generic task abstraction, retry queue, schedu
 
 All three migrations were applied and exercised locally (API `http://127.0.0.1:55321`, database `127.0.0.1:54322`). An integration test transaction restores the Phase 2A-compatible schema, retains a preexisting report, and replays all three exact migration files in order. It verifies legacy-report confirmation with a null historical attempt token, authorization, override validation, and privileges, then rolls back the rehearsal. This is validation of the full Phase 2B upgrade sequence, not a reset/recreation of the entire local Supabase stack. The final applied schema remains intact.
 
-**Production approval is still required.** The final [deployment checklist](PHASE2B-DEPLOYMENT.md) replaces the earlier split/post-cutover proposal: gate all production-capable old execution paths, verify the drain, apply all three migrations in order during the outage, activate the reviewed new code, retire old deployment URLs, verify, then reopen. This uses existing platform controls and the repository's schema-before-code convention. It avoids introducing permanent maintenance infrastructure or selectively skipping migration files.
+**Production approval was required and has since been given; see Section 12.** The final [deployment checklist](PHASE2B-DEPLOYMENT.md) replaces the earlier split/post-cutover proposal: gate all production-capable old execution paths, verify the drain, apply all three migrations in order during the outage, activate the reviewed new code, retire old deployment URLs, verify, then reopen. This uses existing platform controls and the repository's schema-before-code convention. It avoids introducing permanent maintenance infrastructure or selectively skipping migration files.
 
 The final migration intentionally breaks old application confirmations. Do not apply it during ordinary live old-version operation. Keep the additive schema and revocation on rollback; the old application also lacks write fencing, so a Phase 2A code rollback is not safe. Restoring the legacy grant was tested inside a rolled-back transaction and demonstrably reopens the bypass. Do not drop the legacy function body: the new wrapper uses it internally.
 
@@ -185,7 +187,7 @@ Most source growth is targeted regression coverage and the 116 lines of local mi
 - Optional future enhancements: measured timeout tuning, a full attempt ledger, orphan-object reconciliation, and a durable dispatcher if unattended completion becomes a demonstrated requirement. None is necessary to provide the implemented current-scale safety/recovery guarantees, and none was implemented.
 - Start Fresh action/settings, report parser/layout/redaction, financial arithmetic, package manifest, and lockfile were byte-compared with baseline and preserved. No subsequent audit phase was implemented.
 
-Phase 2B implementation and the follow-up investigation are stopped for review. The deployment gates in Section 11 remain mandatory. No push or deployment is included.
+Phase 2B implementation and the follow-up investigation are stopped for review. The deployment gates in Section 11 remain mandatory. No push or deployment was included at that point (see Section 12).
 
 
 ## 11. Final resolution: legacy RPC retirement and deployment safety
@@ -221,4 +223,16 @@ The concise [production checklist](PHASE2B-DEPLOYMENT.md) specifies the reposito
 
 Production duration, access-control availability, old deployment IDs, and live invocations have not been inspected or changed. These are approval/preflight inputs; if they cannot establish a verified gate/drain, stop rather than assume safety. Existing platform controls suffice if verified; no permanent maintenance mode, queue, service, or new deployment infrastructure has been implemented.
 
-All three migrations are applied locally. No production migration, push, deployment, access-control change, or deployment deletion has been performed. Implementation is complete and stopped for review/approval of the deployment sequence.
+At handoff, all three migrations were applied locally only and no production action had been performed. Production deployment followed; see Section 12.
+
+## 12. Production deployment and verification
+
+Full evidence is in the [deployment record](PHASE2B-DEPLOYMENT.md#deployment-record--december-11-2026-utc-december-12). Summary:
+
+- **Pre-flight:** production ran `6378aec` with none of the Phase 2B functions. Migration history matched locally for all 15 earlier migrations, with only these three pending, and a remote dry run listed exactly them. The dev server was stopped, there had been no production requests for 2 hours, and no reads were in progress.
+- **Migrations:** applied in order by DJ (`supabase db push --remote --yes`). History now matches for all 18. Effective grants are as designed: the legacy two-argument RPC is denied to anon, authenticated and service_role; the replacement is authenticated only; processing RPCs are service_role only.
+- **Release:** `4f62c6e` went live, and the documentation-only `017ec33` followed with identical code. The Skew Protection threshold was set to the release, closing a path the original checklist missed: Skew Protection was on with a 12-hour max age, so old tabs could have stayed on old server actions.
+- **Verified in production:** two uploads read with attempt metadata, without failure or superseded events. DJ confirmed both, a T-12 and a box score. Both are stored as confirmed against their latest read and meet the dashboard queries' requirements (12 T-12 months with NOI, no overlap; valid box-score units and occupancy).
+- **Deferred, before the first customer (`TODO.md`):** the two-tab stale-confirmation test in production (covered locally), and deletion of the 44 pre-Phase 2B production deployments. Until then, signed-in Vercel team members could run old code from those URLs, and an Instant Rollback past `4f62c6e` would be unsafe. Deployment protection and the Skew threshold stay in place.
+
+Phase 2B is closed. Phase 2C has not been started.

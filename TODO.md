@@ -53,6 +53,21 @@ Nothing sends email today except Supabase's sign-up and password reset.
 Ask users what they want first. Candidates: reports due (to property
 managers), new reports in or something needs review (to owners), the monthly owner report.
 
+## Before onboarding the first customer (Phase 2B follow-ups)
+
+1. **Delete the 44 old production deployments on Vercel** (everything before Phase 2B, commits
+   `c4f8079`…`6378aec`; IDs in `PHASE2B-DEPLOYMENT.md`). Keep the current production deployment and
+   `4f62c6e` (`dpl_9wse…`, the only safe rollback). Leave the 11 branch previews. Risk until then:
+   they run pre-2B code against the production database. Any Vercel team member (2 owners, 2 viewers)
+   can open their URLs, where old Retry/Read again writes past the new attempt checks (old confirms
+   already fail at the database), and an Instant Rollback to one of them would put that code in
+   front of everyone. Never Instant Rollback past `4f62c6e`. Keep Vercel Authentication on for
+   deployment URLs and the Skew Protection threshold in place until they're gone.
+2. **Two-tab stale-confirm test in production.** Open a report's review in tab A; in tab B, Reports →
+   ⋯ → Read again and wait for it to finish; in tab A click Confirm: it must be refused ("Refresh to
+   check before trying again") and nothing confirmed. Then refresh and confirm. Covered by local
+   tests; not yet seen in production.
+
 ## 5. Reliability
 
 - **Upload checks.** Flag duplicate files, a file named for the wrong property, and generic file
