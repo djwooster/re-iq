@@ -1,6 +1,6 @@
 # Phase 2B production deployment checklist — approval required
 
-**Not executed.** This repository deploys `main` to Vercel; production Supabase is separate from the tested local stack (`127.0.0.1:55321`, database `127.0.0.1:54322`). Do not use the application's default `.env.local` for local tests: it may point to production. No permanent maintenance code or additional service is required.
+**Executed December 11, 2026 (record at the end).** This repository deploys `main` to Vercel; production Supabase is separate from the tested local stack (`127.0.0.1:55321`, database `127.0.0.1:54322`). Do not use the application's default `.env.local` for local tests: it may point to production. No permanent maintenance code or additional service is required.
 
 ## Approve these specifics before starting
 
@@ -40,3 +40,21 @@
 - Revocation prevents future direct RPC calls but cannot cancel a legacy call already executing. Likewise, new processing RPCs cannot constrain an old service-role direct write. The admission gate, verified drain, and retirement of old URLs are mandatory even with the final migration.
 
 Local evidence: the final migration is applied; all three Phase 2B migrations replay successfully from a Phase 2A-compatible schema inside a rolled-back transaction with existing data. The full automated suite covers RPC access, tenant roles, claims/results, and rollback hazards. No production migration, push, deployment, access-control change, or deployment deletion has been performed.
+
+## Deployment record — December 11, 2026 (UTC December 12)
+
+Adapted to the actual situation: no customer data, DJ the only active user, so the access gate was DJ stopping use of the app rather than platform maintenance controls.
+
+| Step | Evidence |
+|---|---|
+| Baseline | Production deployment `6378aec` (Phase 2A). Anonymous PostgREST probe: none of the Phase 2B functions existed. Phase 2B committed locally as `4f62c6e`; 210/210 local tests, tsc, lint passed. |
+| Gate and drain | RE-IQ dev server (localhost uses production Supabase) stopped; browser tabs closed. `vercel logs`: zero requests on any deployment in the prior 2 hours (function cap 300 s, fluid). Production: 0 of 13 `report_reads` in `reading`. |
+| Migration history | `supabase migration list --remote`: 15 earlier migrations match; exactly the 3 Phase 2B migrations pending. `db push --remote --dry-run` listed only those three, in order; no seeds or roles. |
+| Migrations | Applied by DJ: `npx supabase db push --remote --yes` (the CLI refuses agent-run production mutations without it). History now matches for all 18. |
+| Grants (read-only query) | Legacy `confirm_report_read(uuid,jsonb)`: false for anon, authenticated, service_role. Replacement `(uuid,jsonb,uuid)`: authenticated only. `claim`/`finish`/`recover_report_read(s)`: service_role only. |
+| Release | Pushed `main`; deployment `dpl_9wse4W3KrtKmngKGaxioR16jfeEs` READY at `4f62c6e`, aliased to reiq.app, www.reiq.app, re-iq.vercel.app. |
+| Skew Protection | Was enabled with a 12-hour max age (not anticipated by the checklist): old tabs would have stayed on old server actions. Threshold (`skewProtectionBoundaryAt`) set to the new deployment's creation time. |
+| Old deployments | Not deleted (requires DJ's separate approval). Every generated `*.vercel.app` URL redirects to Vercel SSO; no automation bypass secrets. |
+| Smoke test | DJ uploaded reports: 2 × `reading.started` → `reading.done`, both stored `read` with attempt metadata; no failure, `persistence_failed` or `superseded` events. **Confirmation was not exercised** (no report confirmed after deployment); confirming one in production closes that. |
+
+Residual exposure: the Vercel team has 2 owners and 2 viewers; a signed-in member could still open an old deployment URL, where old retry/reread code writes directly (old confirms fail closed at the database). Deleting old production deployments removes this and the Instant Rollback hazard; until then, never Instant Rollback past `4f62c6e`.
